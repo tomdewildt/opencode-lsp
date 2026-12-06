@@ -1,6 +1,6 @@
 import type { Plugin } from "@opencode/plugin";
 import type { LspManager } from "../lsp/manager.ts";
-import type { ToolDefinition } from "./definitions/tool.ts";
+import { TOOL_INPUT, type ToolDefinition } from "./definitions/tool.ts";
 import { executeTool } from "./executor.ts";
 
 // The plugin package does not export its tool types, so they are derived from `ctx.tool.transform`.
@@ -20,14 +20,14 @@ export function buildTools(
   return toolDefinitions.map((toolDefinition) => {
     const descriptionParts = [
       toolDefinition.description,
-      ...(toolDefinition.position ? [POSITION_INPUT_DESCRIPTION] : []),
+      ...(toolDefinition.kind === "position" ? [POSITION_INPUT_DESCRIPTION] : []),
       UNSUPPORTED_FILE_DESCRIPTION,
     ];
 
     return {
       name: toolDefinition.name,
       description: descriptionParts.join(" "),
-      input: toolDefinition.input,
+      input: TOOL_INPUT[toolDefinition.kind],
       options: { codemode: false, permission: "lsp" },
       execute: (rawInput, context) =>
         executeTool(toolDefinition, rawInput, context, manager, projectDirectory, permission),

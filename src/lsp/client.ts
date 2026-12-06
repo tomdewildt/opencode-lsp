@@ -1,6 +1,6 @@
 import { type ChildProcessWithoutNullStreams, spawn } from "node:child_process";
 import { EventEmitter, once } from "node:events";
-import { readFile } from "node:fs/promises";
+import { realpathSync } from "node:fs";
 import path from "node:path";
 import { fileURLToPath, pathToFileURL } from "node:url";
 import {
@@ -18,12 +18,14 @@ import {
   type DiagnosticRegistrationOptions,
   DidChangeTextDocumentNotification,
   DidChangeWatchedFilesNotification,
+  type DidChangeWatchedFilesRegistrationOptions,
   DidOpenTextDocumentNotification,
   DidSaveTextDocumentNotification,
   DocumentDiagnosticReportKind,
   DocumentDiagnosticRequest,
   ExitNotification,
   FileChangeType,
+  type FileSystemWatcher,
   InitializedNotification,
   InitializeRequest,
   LSPErrorCodes,
@@ -37,6 +39,7 @@ import {
   ShutdownRequest,
   TextDocumentSyncKind,
   UnregistrationRequest,
+  WatchKind,
   WorkDoneProgressCreateRequest,
   WorkspaceFoldersRequest,
 } from "vscode-languageserver-protocol";
@@ -45,6 +48,11 @@ import type { LaunchConfig } from "./definitions/server.ts";
 import { LANGUAGE_IDS } from "./language.ts";
 
 type ServerMessageEvent = "diagnosticsPush" | "serverWorkEnd" | "diagnosticRegistrationChange";
+
+interface SyncedFile {
+  document: TextDocument;
+  syncedAt: number;
+}
 
 interface PushedDiagnostics {
   diagnostics: Diagnostic[];
@@ -74,9 +82,11 @@ const SERVER_REQUEST_RETRYABLE_ERROR_CODES: readonly number[] = [
   LSPErrorCodes.ContentModified,
   LSPErrorCodes.ServerCancelled,
 ];
-const SERVER_REQUEST_RETRY_DELAYS_MS: readonly number[] = [500, 1000, 2000];
+const SERVER_REQUEST_MAX_RETRIES = 3;
 const SERVER_IDLE_SETTLE_MS = 300;
 const SERVER_SHUTDOWN_TIMEOUT_MS = 1000;
+
+const DEFAULT_WATCH_KIND = WatchKind.Create | WatchKind.Change | WatchKind.Delete;
 
 export function deduplicateDiagnostics(diagnostics: readonly Diagnostic[]): Diagnostic[] {
   const seenKeys = new Set<string>();
@@ -115,7 +125,9 @@ export class LspClient {
   readonly #serverMessageEvents = new EventEmitter<Record<ServerMessageEvent, []>>();
   readonly #serverExitListeners = new Set<() => void>();
 
-  readonly #syncedFiles = new Map<string, TextDocument>();
+  readonly #syncedFiles = new Map<string, SyncedFile>();
+  readonly #syncedFilesByCanonicalPath = new Map<string, string>();
+  readonly #fileWatchersByRegistrationID = new Map<string, FileSystemWatcher[]>();
   readonly #pushedDiagnosticsByFile = new Map<string, PushedDiagnostics>();
   readonly #pulledDiagnosticsByFile = new Map<string, Diagnostic[]>();
   readonly #diagnosticSourcesByRegistrationID = new Map<string, DiagnosticRegistrationOptions>();
@@ -189,17 +201,16 @@ export class LspClient {
     this.#serverExitListeners.delete(listener);
   }
 
-  async syncFile(file: string, waitForDiagnostics: boolean): Promise<boolean> {
-    const syncedAt = Date.now();
-    const documentVersion = await this.#sendFileContent(file);
-    return waitForDiagnostics ? this.#waitForFileDiagnostics(file, documentVersion, syncedAt) : true;
+  async syncFile(file: string, text: string, waitForDiagnostics: boolean): Promise<boolean> {
+    const { document, syncedAt } = await this.#sendFileContent(file, text);
+    return waitForDiagnostics ? this.#waitForFileDiagnostics(file, document.version, syncedAt) : true;
   }
 
   async sendRequest<Params, Result>(
     type: RequestType<Params, Result, unknown>,
     params: RequestParam<Params>,
   ): Promise<Result | null> {
-    for (let attempt = 0; attempt <= SERVER_REQUEST_RETRY_DELAYS_MS.length; attempt++) {
+    for (let attempt = 0; ; attempt++) {
       const requestCancellation = new CancellationTokenSource();
 
       try {
@@ -209,20 +220,18 @@ export class LspClient {
       } catch (error) {
         requestCancellation.cancel();
 
-        const retryDelayMs = SERVER_REQUEST_RETRY_DELAYS_MS[attempt];
         const isRetryableError =
           error instanceof ResponseError && SERVER_REQUEST_RETRYABLE_ERROR_CODES.includes(error.code);
-        if (!isRetryableError || retryDelayMs === undefined) {
-          return null;
+        if (!isRetryableError || attempt >= SERVER_REQUEST_MAX_RETRIES) {
+          throw error;
         }
 
-        await Bun.sleep(retryDelayMs);
+        // The server is still busy with a change, so the retry waits until it has finished its work.
+        await this.#waitForServerIdle(Date.now() + SERVER_REQUEST_TIMEOUT_MS);
       } finally {
         requestCancellation.dispose();
       }
     }
-
-    return null;
   }
 
   async dispose(): Promise<void> {
@@ -306,6 +315,10 @@ export class LspClient {
           this.#diagnosticSourcesByRegistrationID.set(id, registerOptions as DiagnosticRegistrationOptions);
           this.#serverMessageEvents.emit("diagnosticRegistrationChange");
         }
+        if (method === DidChangeWatchedFilesNotification.method) {
+          const { watchers } = registerOptions as DidChangeWatchedFilesRegistrationOptions;
+          this.#fileWatchersByRegistrationID.set(id, watchers);
+        }
       }
     });
 
@@ -314,6 +327,9 @@ export class LspClient {
         if (method === DocumentDiagnosticRequest.method) {
           this.#diagnosticSourcesByRegistrationID.delete(id);
           this.#serverMessageEvents.emit("diagnosticRegistrationChange");
+        }
+        if (method === DidChangeWatchedFilesNotification.method) {
+          this.#fileWatchersByRegistrationID.delete(id);
         }
       }
     });
@@ -346,7 +362,20 @@ export class LspClient {
   }
 
   #getFileForUri(uri: string): string | undefined {
-    return uri.startsWith("file://") ? fileURLToPath(uri) : undefined;
+    if (!uri.startsWith("file://")) {
+      return undefined;
+    }
+
+    const file = fileURLToPath(uri);
+    return this.#syncedFilesByCanonicalPath.get(this.#getCanonicalPath(file)) ?? file;
+  }
+
+  #getCanonicalPath(file: string): string {
+    try {
+      return realpathSync.native(file);
+    } catch {
+      return path.resolve(file);
+    }
   }
 
   #getUriForFile(file: string): string {
@@ -362,17 +391,23 @@ export class LspClient {
     return push.receivedAt >= syncedAt;
   }
 
-  async #sendFileContent(file: string): Promise<number> {
-    const text = await readFile(file, "utf8");
+  async #sendFileContent(file: string, text: string): Promise<SyncedFile> {
     const uri = this.#getUriForFile(file);
-    const syncedDocument = this.#syncedFiles.get(file);
+    const syncedFile = this.#syncedFiles.get(file);
 
-    if (syncedDocument) {
-      // Diagnostics are kept on purpose some servers (clangd) only re-publish when the content really changed.
-      const oldText = syncedDocument.getText();
-      const wholeOldTextRange = { start: { line: 0, character: 0 }, end: syncedDocument.positionAt(oldText.length) };
+    if (syncedFile) {
+      const oldText = syncedFile.document.getText();
+      // Unchanged content is not sent again: the server already has it and its diagnostics stay current.
+      if (text === oldText) {
+        return syncedFile;
+      }
+
+      const document = syncedFile.document;
+      const wholeOldTextRange = { start: { line: 0, character: 0 }, end: document.positionAt(oldText.length) };
       // `update` changes the document in place, so the old text and its range are read first.
-      const { version } = TextDocument.update(syncedDocument, [{ text }], syncedDocument.version + 1);
+      TextDocument.update(document, [{ text }], document.version + 1);
+      const updatedFile = { document, syncedAt: Date.now() };
+      this.#syncedFiles.set(file, updatedFile);
 
       // Servers that asked for incremental changes get one change that replaces the whole old text.
       const textDocumentSync = this.#serverCapabilities?.textDocumentSync;
@@ -380,48 +415,75 @@ export class LspClient {
       const contentChanges =
         textDocumentSyncKind === TextDocumentSyncKind.Incremental ? [{ range: wholeOldTextRange, text }] : [{ text }];
 
-      await this.#serverConnection.sendNotification(DidChangeWatchedFilesNotification.type, {
-        changes: [{ uri, type: FileChangeType.Changed }],
-      });
-      await this.#serverConnection.sendNotification(DidChangeTextDocumentNotification.type, {
-        textDocument: { uri, version },
-        contentChanges,
-      });
+      await Promise.all([
+        this.#notifyServerOfWatchedFileChange(file, FileChangeType.Changed),
+        this.#serverConnection.sendNotification(DidChangeTextDocumentNotification.type, {
+          textDocument: { uri, version: document.version },
+          contentChanges,
+        }),
+        // Some servers (rust-analyzer) only run their full check on save.
+        this.#notifyServerOfSave(uri, text),
+      ]);
 
-      // Some servers (rust-analyzer) only run their full check on save.
-      if (text !== oldText) {
-        await this.#notifyServerOfSave(uri, text);
-      }
-
-      return version;
+      return updatedFile;
     }
 
     // Diagnostics reported before the first open came from an older copy of the file on disk, so they are dropped.
     this.#pushedDiagnosticsByFile.delete(file);
     this.#pulledDiagnosticsByFile.delete(file);
     const languageId = this.#launchConfig.languageId ?? LANGUAGE_IDS[path.extname(file)] ?? "plaintext";
-    this.#syncedFiles.set(file, TextDocument.create(uri, languageId, 0, text));
+    const openedFile = { document: TextDocument.create(uri, languageId, 0, text), syncedAt: Date.now() };
+    this.#syncedFiles.set(file, openedFile);
+    this.#syncedFilesByCanonicalPath.set(this.#getCanonicalPath(file), file);
 
-    await this.#serverConnection.sendNotification(DidChangeWatchedFilesNotification.type, {
-      changes: [{ uri, type: FileChangeType.Created }],
-    });
-    await this.#serverConnection.sendNotification(DidOpenTextDocumentNotification.type, {
-      textDocument: { uri, languageId, version: 0, text },
-    });
-    await this.#notifyServerOfSave(uri, text);
+    await Promise.all([
+      this.#notifyServerOfWatchedFileChange(file, FileChangeType.Created),
+      this.#serverConnection.sendNotification(DidOpenTextDocumentNotification.type, {
+        textDocument: { uri, languageId, version: 0, text },
+      }),
+      this.#notifyServerOfSave(uri, text),
+    ]);
 
-    return 0;
+    return openedFile;
   }
 
-  async #notifyServerOfSave(uri: string, text: string): Promise<void> {
+  #notifyServerOfWatchedFileChange(file: string, changeType: FileChangeType): Promise<void> {
+    const watchKind = changeType === FileChangeType.Created ? WatchKind.Create : WatchKind.Change;
+    const isWatchedByServer = [...this.#fileWatchersByRegistrationID.values()]
+      .flat()
+      .some(
+        (watcher) =>
+          ((watcher.kind ?? DEFAULT_WATCH_KIND) & watchKind) !== 0 && this.#isFileMatchedByWatcher(file, watcher),
+      );
+    if (!isWatchedByServer) {
+      return Promise.resolve();
+    }
+
+    return this.#serverConnection.sendNotification(DidChangeWatchedFilesNotification.type, {
+      changes: [{ uri: this.#getUriForFile(file), type: changeType }],
+    });
+  }
+
+  #isFileMatchedByWatcher(file: string, { globPattern }: FileSystemWatcher): boolean {
+    if (typeof globPattern === "string") {
+      const relativeFile = path.relative(this.#workspaceDirectory, file);
+      return new Bun.Glob(globPattern).match(file) || new Bun.Glob(globPattern).match(relativeFile);
+    }
+
+    const baseUri = typeof globPattern.baseUri === "string" ? globPattern.baseUri : globPattern.baseUri.uri;
+    const relativeFile = path.relative(fileURLToPath(baseUri), file);
+    return !relativeFile.startsWith("..") && new Bun.Glob(globPattern.pattern).match(relativeFile);
+  }
+
+  #notifyServerOfSave(uri: string, text: string): Promise<void> {
     const textDocumentSync = this.#serverCapabilities?.textDocumentSync;
     const saveOptions = typeof textDocumentSync === "object" ? textDocumentSync.save : undefined;
     if (!saveOptions) {
-      return;
+      return Promise.resolve();
     }
 
     const isTextRequestedByServer = typeof saveOptions === "object" && saveOptions.includeText === true;
-    await this.#serverConnection.sendNotification(DidSaveTextDocumentNotification.type, {
+    return this.#serverConnection.sendNotification(DidSaveTextDocumentNotification.type, {
       textDocument: { uri },
       ...(isTextRequestedByServer ? { text } : {}),
     });
@@ -497,35 +559,51 @@ export class LspClient {
   }
 
   async #waitForFileDiagnostics(file: string, documentVersion: number, syncedAt: number): Promise<boolean> {
-    const diagnosticsDeadline = syncedAt + this.#diagnosticsTimeoutMs;
-    const pushedDiagnosticsWait = this.#waitForPushedDiagnostics(file, documentVersion, syncedAt, diagnosticsDeadline);
+    const diagnosticsDeadline = Date.now() + this.#diagnosticsTimeoutMs;
+    const waitCancellation = new AbortController();
 
-    while (Date.now() < diagnosticsDeadline) {
-      if (await this.#pullDocumentDiagnosticsFromAllSources(file)) {
-        // A pull answered mid-check can miss errors, so pull once more after the server has gone idle.
-        const isServerIdle = await this.#waitForServerIdle(diagnosticsDeadline);
-        if (isServerIdle) {
-          await this.#pullDocumentDiagnosticsFromAllSources(file);
+    try {
+      const pushedDiagnosticsWait = this.#waitForPushedDiagnostics(
+        file,
+        documentVersion,
+        syncedAt,
+        diagnosticsDeadline,
+        waitCancellation.signal,
+      );
+
+      while (Date.now() < diagnosticsDeadline) {
+        if (await this.#pullDocumentDiagnosticsFromAllSources(file)) {
+          // A pull answered mid-check can miss errors, so pull once more after the server has gone idle.
+          const isServerIdle = await this.#waitForServerIdle(diagnosticsDeadline, waitCancellation.signal);
+          if (isServerIdle) {
+            await this.#pullDocumentDiagnosticsFromAllSources(file);
+          }
+          return isServerIdle;
         }
-        return isServerIdle;
+
+        // No pull answer: wait for a push, or pull again if the server enables pull diagnostics meanwhile.
+        const pushOutcome = pushedDiagnosticsWait.then((haveDiagnosticsArrived) =>
+          haveDiagnosticsArrived ? "diagnosticsPush" : "deadlinePassed",
+        );
+        const registrationOutcome = this.#waitForEvent(
+          "diagnosticRegistrationChange",
+          diagnosticsDeadline,
+          waitCancellation.signal,
+        ).then((hasRegistrationChanged) =>
+          hasRegistrationChanged ? "diagnosticRegistrationChange" : "deadlinePassed",
+        );
+
+        const nextEvent = await Promise.race([pushOutcome, registrationOutcome]);
+        if (nextEvent === "diagnosticRegistrationChange") {
+          continue;
+        }
+        return nextEvent === "diagnosticsPush";
       }
 
-      // No pull answer: wait for a push, or pull again if the server enables pull diagnostics meanwhile.
-      const pushOutcome = pushedDiagnosticsWait.then((haveDiagnosticsArrived) =>
-        haveDiagnosticsArrived ? "diagnosticsPush" : "deadlinePassed",
-      );
-      const registrationOutcome = this.#waitForEvent("diagnosticRegistrationChange", diagnosticsDeadline).then(
-        (hasRegistrationChanged) => (hasRegistrationChanged ? "diagnosticRegistrationChange" : "deadlinePassed"),
-      );
-
-      const nextEvent = await Promise.race([pushOutcome, registrationOutcome]);
-      if (nextEvent === "diagnosticRegistrationChange") {
-        continue;
-      }
-      return nextEvent === "diagnosticsPush";
+      return false;
+    } finally {
+      waitCancellation.abort();
     }
-
-    return false;
   }
 
   async #waitForPushedDiagnostics(
@@ -533,11 +611,12 @@ export class LspClient {
     documentVersion: number,
     syncedAt: number,
     diagnosticsDeadline: number,
+    signal: AbortSignal,
   ): Promise<boolean> {
-    while (Date.now() < diagnosticsDeadline) {
+    while (Date.now() < diagnosticsDeadline && !signal.aborted) {
       const diagnosticsPush = this.#pushedDiagnosticsByFile.get(file);
       if (!diagnosticsPush || !this.#isPushForSyncedContent(diagnosticsPush, documentVersion, syncedAt)) {
-        await this.#waitForEvent("diagnosticsPush", diagnosticsDeadline);
+        await this.#waitForEvent("diagnosticsPush", diagnosticsDeadline, signal);
         continue;
       }
 
@@ -549,25 +628,27 @@ export class LspClient {
       }
 
       // Pushes sent while the server is still checking are provisional.
-      return this.#serverWorkInProgress.size === 0 || this.#waitForServerIdle(diagnosticsDeadline);
+      return this.#serverWorkInProgress.size === 0 || this.#waitForServerIdle(diagnosticsDeadline, signal);
     }
 
     return false;
   }
 
-  #waitForEvent(event: ServerMessageEvent, deadline: number): Promise<boolean> {
-    const signal = AbortSignal.timeout(Math.max(0, deadline - Date.now()));
+  #waitForEvent(event: ServerMessageEvent, deadline: number, signal?: AbortSignal): Promise<boolean> {
+    const timeoutSignal = AbortSignal.timeout(Math.max(0, deadline - Date.now()));
 
-    return once(this.#serverMessageEvents, event, { signal }).then(
+    return once(this.#serverMessageEvents, event, {
+      signal: signal ? AbortSignal.any([timeoutSignal, signal]) : timeoutSignal,
+    }).then(
       () => true,
       () => false,
     );
   }
 
-  async #waitForServerIdle(deadline: number): Promise<boolean> {
-    while (Date.now() < deadline) {
+  async #waitForServerIdle(deadline: number, signal?: AbortSignal): Promise<boolean> {
+    while (Date.now() < deadline && !signal?.aborted) {
       if (this.#serverWorkInProgress.size > 0) {
-        await this.#waitForEvent("serverWorkEnd", deadline);
+        await this.#waitForEvent("serverWorkEnd", deadline, signal);
         continue;
       }
 

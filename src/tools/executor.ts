@@ -4,7 +4,7 @@ import path from "node:path";
 import { fileURLToPath, pathToFileURL } from "node:url";
 import { type Position, type ServerCapabilities, WorkspaceSymbolRequest } from "vscode-languageserver-protocol";
 import type { LspClient } from "../lsp/client.ts";
-import type { LspManager, Server } from "../lsp/manager.ts";
+import type { LspManager, ServerFailure } from "../lsp/manager.ts";
 import type { OpencodeTool } from "./builder.ts";
 import type { ToolDefinition } from "./definitions/tool.ts";
 import {
@@ -29,6 +29,8 @@ interface ToolInput {
 interface RequestLocation {
   file: string;
   position: Position;
+  // The running servers that can answer requests about the file.
+  clients: readonly LspClient[];
 }
 
 export async function executeTool(
@@ -44,15 +46,14 @@ export async function executeTool(
 
   await assertPermission(permission, context, toolDefinition.name, file);
   await assertValidInput(toolDefinition, input, file);
-  const clientsForFile = await getClientsForFile(manager, file, toolDefinition.capability);
-  await manager.syncFileToServers(file, true);
+  const { clients: clientsForFile, unavailableServers } = await manager.syncFileToServers(file, false);
+  assertCapabilitySupported(toolDefinition.capability, clientsForFile, unavailableServers);
 
-  const symbol = toolDefinition.position ? input.symbol : undefined;
+  const symbol = toolDefinition.kind === "position" ? input.symbol : undefined;
   const requestLocation = symbol
     ? await findSymbolLocation(symbol, clientsForFile, manager, projectDirectory)
-    : getInputLocation(file, input);
-  const requestClients = await getClientsForRequest(toolDefinition, manager, requestLocation, file, clientsForFile);
-  const results = await sendRequestToClients(toolDefinition, requestClients, requestLocation, input.query ?? "");
+    : getInputLocation(file, input, clientsForFile);
+  const results = await sendRequestToClients(toolDefinition, requestLocation, input.query ?? "", projectDirectory);
 
   return buildToolResult(results, symbol, requestLocation, projectDirectory);
 }
@@ -81,31 +82,25 @@ async function assertValidInput(toolDefinition: ToolDefinition, input: ToolInput
   }
 
   const hasLineAndCharacter = input.line !== undefined && input.character !== undefined;
-  if (toolDefinition.position && input.symbol === undefined && !hasLineAndCharacter) {
+  if (toolDefinition.kind === "position" && input.symbol === undefined && !hasLineAndCharacter) {
     throw new Error("Pass either `symbol`, or both `line` and `character`.");
   }
 }
 
-async function getClientsForFile(
-  manager: LspManager,
-  file: string,
+function assertCapabilitySupported(
   capability: keyof ServerCapabilities,
-): Promise<LspClient[]> {
-  const servers = await manager.getServersForFile(file);
-  const clientsForFile = servers.flatMap((server) => server.client ?? []);
-
-  if (!clientsForFile.some((client) => client.hasCapability(capability))) {
-    const serversWithoutClient = servers.filter((server) => !server.client);
-    throw new Error(formatUnsupportedMessage(capability, clientsForFile, serversWithoutClient));
+  clients: readonly LspClient[],
+  unavailableServers: readonly ServerFailure[],
+): void {
+  if (!clients.some((client) => client.hasCapability(capability))) {
+    throw new Error(formatUnsupportedMessage(capability, clients, unavailableServers));
   }
-
-  return clientsForFile;
 }
 
 export function formatUnsupportedMessage(
   capability: keyof ServerCapabilities,
   connectedClients: readonly Pick<LspClient, "serverID">[],
-  serversWithoutClient: readonly Pick<Server, "serverID" | "state" | "reason">[],
+  unavailableServers: readonly ServerFailure[],
 ): string {
   const feature = capability.replace(/Provider$/, "");
   const connectedServerIDs = connectedClients.map((client) => client.serverID).join(", ");
@@ -114,11 +109,9 @@ export function formatUnsupportedMessage(
       ? "No LSP server available for this file type."
       : `No running LSP server for this file supports ${feature} (running: ${connectedServerIDs}).`;
 
-  const unavailableServers = serversWithoutClient
-    .map((server) => `${server.serverID}: ${server.reason ?? server.state}`)
-    .join("; ");
+  const unavailableServersText = unavailableServers.map((server) => `${server.serverID}: ${server.reason}`).join("; ");
 
-  return unavailableServers ? `${headline} Not available: ${unavailableServers}.` : headline;
+  return unavailableServersText ? `${headline} Not available: ${unavailableServersText}.` : headline;
 }
 
 async function findSymbolLocation(
@@ -136,70 +129,86 @@ async function findSymbolLocation(
 
   const qualifiedName = parseQualifiedSymbolName(symbol);
   const symbolsPerClient = await Promise.all(
-    symbolClients.map((client) => client.sendRequest(WorkspaceSymbolRequest.type, { query: qualifiedName.name })),
+    symbolClients.map(
+      async (client): Promise<WorkspaceSymbolResult[]> =>
+        (await client.sendRequest(WorkspaceSymbolRequest.type, { query: qualifiedName.name }).catch(() => null)) ?? [],
+    ),
   );
-  const foundSymbols = symbolsPerClient.flatMap((symbols): WorkspaceSymbolResult[] => symbols ?? []);
-  const matchingSymbols = findMatchingSymbols(foundSymbols, qualifiedName);
+  const matchingSymbols = findMatchingSymbols(symbolsPerClient.flat(), qualifiedName);
 
   const [matchingSymbol] = matchingSymbols;
   if (!matchingSymbol) {
     throw new Error(`No symbol named ${symbol} found. Check the spelling, or pass line and character instead.`);
   }
   if (matchingSymbols.length > 1) {
-    const getRelativePath = (uri: string) => path.relative(projectDirectory, fileURLToPath(uri));
     throw new Error(
-      `${symbol} matches ${matchingSymbols.length} symbols. Qualify it with its container or pass line and character:\n${formatMatchingSymbols(matchingSymbols, getRelativePath)}`,
+      `${symbol} matches ${matchingSymbols.length} symbols. Qualify it with its container or pass line and character:\n${formatMatchingSymbols(matchingSymbols, (uri) => formatSymbolPath(uri, projectDirectory))}`,
     );
   }
 
-  const file = fileURLToPath(matchingSymbol.location.uri);
-  await manager.syncFileToServers(file, false);
+  const { uri } = matchingSymbol.location;
+  if (!uri.startsWith("file://")) {
+    throw new Error(`${symbol} is defined in ${uri}, which is not a file. Pass line and character instead.`);
+  }
+
+  const file = fileURLToPath(uri);
   const text = await readFile(file, "utf8");
+  const position = findSymbolNamePosition(text, getSymbolRange(matchingSymbol)!, qualifiedName.name);
 
-  return { file, position: findSymbolNamePosition(text, getSymbolRange(matchingSymbol)!, qualifiedName.name) };
-}
-
-function getInputLocation(file: string, input: ToolInput): RequestLocation {
-  return { file, position: { line: (input.line ?? 1) - 1, character: (input.character ?? 1) - 1 } };
-}
-
-async function getClientsForRequest(
-  toolDefinition: ToolDefinition,
-  manager: LspManager,
-  requestLocation: RequestLocation,
-  file: string,
-  clientsForFile: readonly LspClient[],
-): Promise<readonly LspClient[]> {
-  if (toolDefinition.workspace) {
-    return manager.getConnectedClients();
-  }
-  if (requestLocation.file === file) {
-    return clientsForFile;
+  const { clients } = await manager.syncFileToServers(file, false);
+  if (clients.length > 0) {
+    return { file, position, clients };
   }
 
-  // A symbol lookup can land in another file, which may be handled by other servers.
-  const servers = await manager.getServersForFile(requestLocation.file);
+  const symbolClient = symbolClients[symbolsPerClient.findIndex((symbols) => symbols.includes(matchingSymbol))]!;
+  await symbolClient.syncFile(file, text, false);
+  return { file, position, clients: [symbolClient] };
+}
 
-  return servers.flatMap((server) => server.client ?? []);
+function formatSymbolPath(uri: string, projectDirectory: string): string {
+  return uri.startsWith("file://") ? path.relative(projectDirectory, fileURLToPath(uri)) : uri;
+}
+
+function getInputLocation(file: string, input: ToolInput, clients: readonly LspClient[]): RequestLocation {
+  return { file, position: { line: (input.line ?? 1) - 1, character: (input.character ?? 1) - 1 }, clients };
 }
 
 async function sendRequestToClients(
   toolDefinition: ToolDefinition,
-  clients: readonly LspClient[],
   requestLocation: RequestLocation,
   query: string,
+  projectDirectory: string,
 ): Promise<unknown[]> {
   const requestTarget = {
     textDocument: { uri: pathToFileURL(requestLocation.file).href },
     position: requestLocation.position,
     query,
   };
-  const capableClients = clients.filter((client) => client.hasCapability(toolDefinition.capability));
-  const resultsPerClient = await Promise.all(
+  const capableClients = requestLocation.clients.filter((client) => client.hasCapability(toolDefinition.capability));
+  if (capableClients.length === 0) {
+    const relativePath = path.relative(projectDirectory, requestLocation.file);
+    throw new Error(
+      `${formatUnsupportedMessage(toolDefinition.capability, requestLocation.clients, [])} (${relativePath})`,
+    );
+  }
+
+  const outcomes = await Promise.allSettled(
     capableClients.map((client) => toolDefinition.request(client, requestTarget)),
   );
+  const results = outcomes.flatMap((outcome) => (outcome.status === "fulfilled" ? [outcome.value] : []));
+  const failureReasons = outcomes.flatMap((outcome, index) =>
+    outcome.status === "rejected" ? [`${capableClients[index]!.serverID}: ${formatErrorReason(outcome.reason)}`] : [],
+  );
 
-  return resultsPerClient.flat().filter((result) => result !== null && result !== undefined);
+  if (failureReasons.length === outcomes.length) {
+    throw new Error(`LSP request failed (${failureReasons.join("; ")}).`);
+  }
+
+  return results.flat().filter((result) => result !== null && result !== undefined);
+}
+
+function formatErrorReason(error: unknown): string {
+  return error instanceof Error ? error.message : String(error);
 }
 
 function buildToolResult(

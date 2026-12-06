@@ -189,7 +189,7 @@ describe("language servers", async () => {
           .toLowerCase();
 
         // Assert
-        expect(syncResult).toEqual({ failures: [] });
+        expect(syncResult.failures).toEqual([]);
         if (testCase.expectedDiagnosticMessage !== undefined) {
           expect(diagnosticsText).toContain(testCase.expectedDiagnosticMessage.toLowerCase());
         }
@@ -198,7 +198,7 @@ describe("language servers", async () => {
         }
 
         // Act
-        const [client] = (await manager.getServersForFile(file)).flatMap((server) => server.client ?? []);
+        const [client] = syncResult.clients;
         const opencodeTools = buildTools(DEFAULT_TOOL_DEFINITIONS, manager, projectDirectory, FAKE_TOOL_PERMISSION);
         let hoverText: string | undefined;
         let documentSymbolsText: string | undefined;

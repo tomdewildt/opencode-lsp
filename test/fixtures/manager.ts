@@ -18,6 +18,6 @@ export class FakeLspManager implements Pick<
 
   async syncFileToServers(): ReturnType<LspManager["syncFileToServers"]> {
     this.diagnosticsByFile = new Map(this.diagnosticsAfterSync);
-    return { failures: [] };
+    return { clients: [], unavailableServers: [], failures: [] };
   }
 }

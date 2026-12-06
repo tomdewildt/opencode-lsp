@@ -1,7 +1,10 @@
+import { realpathSync } from "node:fs";
+import { fileURLToPath, pathToFileURL } from "node:url";
 import {
   ConfigurationRequest,
   createProtocolConnection,
   DidChangeTextDocumentNotification,
+  DidChangeWatchedFilesNotification,
   DidOpenTextDocumentNotification,
   type DocumentDiagnosticReport,
   DocumentDiagnosticReportKind,
@@ -12,13 +15,17 @@ import {
   type InitializeResult,
   LSPErrorCodes,
   PublishDiagnosticsNotification,
+  RegistrationRequest,
   ResponseError,
   ShutdownRequest,
   StreamMessageReader,
   StreamMessageWriter,
+  SymbolKind,
   TextDocumentSyncKind,
+  WorkspaceSymbolRequest,
 } from "vscode-languageserver-protocol/node";
 import { buildFakeDiagnostic } from "../diagnostics.ts";
+import { SYNC_MESSAGES_REQUEST } from "../server.ts";
 
 /**
  * - `push`: publishes "version N" diagnostics after every sync
@@ -28,8 +35,13 @@ import { buildFakeDiagnostic } from "../diagnostics.ts";
  * - `die`: exits before the connection is opened
  * - `busy`: fails the first two hovers with ContentModified
  * - `configuration`: answers hover with the client's answer to `workspace/configuration`
+ * - `watch`: registers a file watcher for `**\/*.ts`, and publishes like `push`
+ * - `realpath`: publishes like `push`, under the file's resolved path instead of the synced one
+ *
+ * Every mode records the sync notifications it receives, which `SYNC_MESSAGES_REQUEST` returns. Workspace symbol
+ * requests are answered with one `fakeSymbol` in the last synced file.
  */
-export type FakeMode = "push" | "pull" | "silent" | "crash" | "die" | "busy" | "configuration";
+export type FakeMode = "push" | "pull" | "silent" | "crash" | "die" | "busy" | "configuration" | "watch" | "realpath";
 
 const PUSH_DELAY_MS = 20;
 
@@ -43,33 +55,72 @@ const connection = createProtocolConnection(
   new StreamMessageWriter(process.stdout),
 );
 let hoverCount = 0;
+let lastSyncedUri: string | undefined;
+const syncMessages: string[] = [];
 
 function handleFileSync(uri: string, version: number): void {
+  lastSyncedUri = uri;
   if (mode === "crash") {
     process.exit(1);
   }
-  if (mode === "push") {
+  if (mode === "push" || mode === "watch" || mode === "realpath") {
     const diagnostics = [buildFakeDiagnostic(`version ${version}`)];
+    const pushUri = mode === "realpath" ? pathToFileURL(realpathSync(fileURLToPath(uri))).href : uri;
     setTimeout(
-      () => void connection.sendNotification(PublishDiagnosticsNotification.type, { uri, diagnostics }),
+      () => void connection.sendNotification(PublishDiagnosticsNotification.type, { uri: pushUri, diagnostics }),
       PUSH_DELAY_MS,
     );
   }
 }
 
-connection.onRequest(InitializeRequest.type, (): InitializeResult => ({
-  capabilities: {
-    textDocumentSync: TextDocumentSyncKind.Full,
-    hoverProvider: true,
-    ...(mode === "pull" ? { diagnosticProvider: { interFileDependencies: false, workspaceDiagnostics: false } } : {}),
-  },
-}));
+connection.onRequest(InitializeRequest.type, (): InitializeResult => {
+  // Registered before the initialize answer, so the watcher is known before the first sync.
+  if (mode === "watch") {
+    void connection.sendRequest(RegistrationRequest.type, {
+      registrations: [
+        {
+          id: "watch",
+          method: DidChangeWatchedFilesNotification.method,
+          registerOptions: { watchers: [{ globPattern: "**/*.ts" }] },
+        },
+      ],
+    });
+  }
 
-connection.onNotification(DidOpenTextDocumentNotification.type, ({ textDocument }) =>
-  handleFileSync(textDocument.uri, textDocument.version),
-);
-connection.onNotification(DidChangeTextDocumentNotification.type, ({ textDocument }) =>
-  handleFileSync(textDocument.uri, textDocument.version),
+  return {
+    capabilities: {
+      textDocumentSync: TextDocumentSyncKind.Full,
+      hoverProvider: true,
+      workspaceSymbolProvider: true,
+      ...(mode === "pull" ? { diagnosticProvider: { interFileDependencies: false, workspaceDiagnostics: false } } : {}),
+    },
+  };
+});
+
+connection.onNotification(DidOpenTextDocumentNotification.type, ({ textDocument }) => {
+  syncMessages.push(`open ${textDocument.version}`);
+  handleFileSync(textDocument.uri, textDocument.version);
+});
+connection.onNotification(DidChangeTextDocumentNotification.type, ({ textDocument }) => {
+  syncMessages.push(`change ${textDocument.version}`);
+  handleFileSync(textDocument.uri, textDocument.version);
+});
+connection.onNotification(DidChangeWatchedFilesNotification.type, ({ changes }) => {
+  syncMessages.push(...changes.map((change) => `watched ${change.type}`));
+});
+
+connection.onRequest(SYNC_MESSAGES_REQUEST, () => syncMessages);
+
+connection.onRequest(WorkspaceSymbolRequest.type, () =>
+  lastSyncedUri
+    ? [
+        {
+          name: "fakeSymbol",
+          kind: SymbolKind.Function,
+          location: { uri: lastSyncedUri, range: { start: { line: 0, character: 0 }, end: { line: 0, character: 1 } } },
+        },
+      ]
+    : [],
 );
 
 connection.onRequest(DocumentDiagnosticRequest.type, (): DocumentDiagnosticReport => ({

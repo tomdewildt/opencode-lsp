@@ -7,11 +7,11 @@ import { buildFakeMissingServerDefinition, buildFakeServerDefinition } from "../
 
 const MANAGERS: LspManager[] = [];
 
-async function createManager(serverDefinitions: ServerDefinition[]) {
-  const projectDirectory = await createFakeProject({ "main.ts": "const a = 1;\n" });
+async function createManager(serverDefinitions: ServerDefinition[], fileName = "main.ts") {
+  const projectDirectory = await createFakeProject({ [fileName]: "const a = 1;\n" });
   const manager = new LspManager(serverDefinitions, projectDirectory, { idleTimeoutMs: 0, diagnosticsTimeoutMs: 500 });
   MANAGERS.push(manager);
-  return { manager, file: path.join(projectDirectory, "main.ts") };
+  return { manager, file: path.join(projectDirectory, fileName) };
 }
 
 function waitForServerError(manager: LspManager): Promise<void> {
@@ -54,7 +54,8 @@ describe("LspManager", () => {
     const syncResult = await manager.syncFileToServers(file, true);
 
     // Assert
-    expect(syncResult).toEqual({ failures: [] });
+    expect(syncResult.clients.map((client) => client.serverID)).toEqual(["fake-push"]);
+    expect(syncResult.failures).toEqual([]);
     expect(manager.getDiagnosticsForFile(file).map((diagnostic) => diagnostic.message)).toEqual(["version 0"]);
   });
 
@@ -66,9 +67,7 @@ describe("LspManager", () => {
     const syncResult = await manager.syncFileToServers(file, true);
 
     // Assert
-    expect(syncResult).toEqual({
-      failures: [{ serverID: "fake-silent", reason: "did not respond within 0.5s" }],
-    });
+    expect(syncResult.failures).toEqual([{ serverID: "fake-silent", reason: "did not respond within 0.5s" }]);
   });
 
   it("marks servers without a binary as unavailable and does not retry them", async () => {
@@ -78,14 +77,15 @@ describe("LspManager", () => {
 
     // Act
     await manager.syncFileToServers(file, false);
-    await manager.syncFileToServers(file, false);
-    const servers = await manager.getServersForFile(file);
+    const syncResult = await manager.syncFileToServers(file, false);
 
     // Assert
     expect(launchedServerIDs).toEqual(["missing"]);
-    expect(servers.map(({ serverID, state, reason }) => ({ serverID, state, reason }))).toEqual([
-      { serverID: "missing", state: "unavailable", reason: "missing-lsp not found" },
-    ]);
+    expect(syncResult).toEqual({
+      clients: [],
+      unavailableServers: [{ serverID: "missing", reason: "missing-lsp not found" }],
+      failures: [],
+    });
     expect(manager.getPluginSnapshot().servers).toEqual([
       { id: "missing", workspaceDirectory: ".", state: "unavailable", reason: "missing-lsp not found" },
     ]);
@@ -110,10 +110,32 @@ describe("LspManager", () => {
     const syncResult = await manager.syncFileToServers(file, false);
 
     // Assert
-    expect(syncResult).toEqual({
-      failures: [{ serverID: "fake-crash", reason: "crashed 4 times" }],
-    });
+    expect(syncResult.failures).toEqual([{ serverID: "fake-crash", reason: "crashed 4 times" }]);
     expect(launchedServerIDs).toHaveLength(4);
+  });
+
+  it("handles files whose name starts with two dots", async () => {
+    // Arrange
+    const launchedServerIDs: string[] = [];
+    const { manager, file } = await createManager([buildFakeServerDefinition("push", launchedServerIDs)], "..main.ts");
+
+    // Act
+    await manager.syncFileToServers(file, false);
+
+    // Assert
+    expect(launchedServerIDs).toEqual(["fake-push"]);
+  });
+
+  it("stops a server that finishes starting after the manager was disposed", async () => {
+    // Arrange
+    const { manager, file } = await createManager([buildFakeServerDefinition("push")]);
+    const syncResult = manager.syncFileToServers(file, false);
+
+    // Act
+    await manager.dispose();
+
+    // Assert
+    expect((await syncResult).clients).toEqual([]);
   });
 
   it("ignores files outside the project directory", async () => {

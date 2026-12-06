@@ -9,17 +9,17 @@ import type { OpencodeTool } from "../builder.ts";
 
 export type ToolRequestTarget = TextDocumentPositionParams & { query: string };
 
+export type ToolKind = "file" | "position" | "workspace";
+
 export interface ToolDefinition {
   name: string;
   capability: keyof ServerCapabilities;
   description: string;
-  input: OpencodeTool["input"];
+  kind: ToolKind;
   request: (client: LspClient, target: ToolRequestTarget) => Promise<unknown>;
-  position?: boolean;
-  workspace?: boolean;
 }
 
-export const FILE_INPUT = {
+const FILE_INPUT = {
   type: "object",
   properties: {
     path: {
@@ -31,7 +31,7 @@ export const FILE_INPUT = {
   additionalProperties: false,
 } as const;
 
-export const POSITION_INPUT = {
+const POSITION_INPUT = {
   type: "object",
   properties: {
     path: {
@@ -59,7 +59,7 @@ export const POSITION_INPUT = {
   additionalProperties: false,
 } as const;
 
-export const WORKSPACE_INPUT = {
+const WORKSPACE_INPUT = {
   type: "object",
   properties: {
     path: {
@@ -74,6 +74,12 @@ export const WORKSPACE_INPUT = {
   required: ["path", "query"],
   additionalProperties: false,
 } as const;
+
+export const TOOL_INPUT: Readonly<Record<ToolKind, OpencodeTool["input"]>> = {
+  file: FILE_INPUT,
+  position: POSITION_INPUT,
+  workspace: WORKSPACE_INPUT,
+};
 
 export async function findCallHierarchyItem(
   client: LspClient,

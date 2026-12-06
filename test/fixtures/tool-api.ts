@@ -24,3 +24,6 @@ export function buildFakeToolApi() {
 
   return { toolApi, runHook };
 }
+
+export const FAKE_TOOL_CONTEXT = { sessionID: "session", agent: "agent", messageID: "message", id: "call" } as never;
+export const FAKE_TOOL_PERMISSION = {} as never;

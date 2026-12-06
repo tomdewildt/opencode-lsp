@@ -1,3 +1,4 @@
+import { readFile } from "node:fs/promises";
 import path from "node:path";
 import type { Diagnostic } from "vscode-languageserver-protocol";
 import type { Options } from "../options.ts";
@@ -5,7 +6,7 @@ import type { PluginSnapshot, ServerState } from "../shared.ts";
 import { deduplicateDiagnostics, LspClient } from "./client.ts";
 import { type ServerDefinition, isFileHandledByServerDefinition } from "./definitions/server.ts";
 
-export interface Server {
+interface Server {
   serverID: string;
   workspaceDirectory: string;
 
@@ -18,12 +19,23 @@ export interface Server {
   lastUsedAt: number;
 }
 
+export interface ServerFailure {
+  serverID: string;
+  reason: string;
+}
+
 export interface SyncFileToServersResult {
-  failures: { serverID: string; reason: string }[];
+  clients: LspClient[];
+  unavailableServers: ServerFailure[];
+  failures: ServerFailure[];
 }
 
 const IDLE_CHECK_INTERVAL_MS = 60_000;
 const MAX_SERVER_RESTARTS_AFTER_CRASH = 3;
+
+function formatErrorReason(error: unknown): string {
+  return error instanceof Error ? error.message : String(error);
+}
 
 export class LspManager {
   readonly #serverDefinitions: readonly ServerDefinition[];
@@ -36,6 +48,8 @@ export class LspManager {
 
   readonly #idleTimeoutMs: number;
   readonly #idleCheckTimer: ReturnType<typeof setInterval> | undefined;
+
+  #isDisposed = false;
 
   constructor(
     serverDefinitions: readonly ServerDefinition[],
@@ -71,7 +85,7 @@ export class LspManager {
     return deduplicateDiagnostics(this.getConnectedClients().flatMap((client) => client.getDiagnosticsForFile(file)));
   }
 
-  async getServersForFile(file: string): Promise<readonly Server[]> {
+  async #getServersForFile(file: string): Promise<readonly Server[]> {
     if (!this.#isFileInsideProjectDirectory(file)) {
       return [];
     }
@@ -117,31 +131,40 @@ export class LspManager {
   }
 
   async syncFileToServers(file: string, waitForDiagnostics: boolean): Promise<SyncFileToServersResult> {
-    const servers = await this.getServersForFile(file);
+    const servers = await this.#getServersForFile(file);
     const clients = servers.flatMap((server) => server.client ?? []);
+    const unavailableServers = servers
+      .filter((server) => !server.client)
+      .map((server) => ({ serverID: server.serverID, reason: server.reason ?? server.state }));
+    if (clients.length === 0) {
+      return { clients, unavailableServers, failures: this.#getFailuresOfCrashedServers(servers) };
+    }
 
-    // A sync that throws is usually a crash, which is picked up below through the server's error state.
-    const syncedClients = await Promise.all(
-      clients.map(async (client) => ({
-        client,
-        areDiagnosticsComplete: await client.syncFile(file, waitForDiagnostics).catch(() => true),
-      })),
+    // The file is read once, so every server gets the same content.
+    const text = await readFile(file, "utf8");
+    const syncFailures = await Promise.all(
+      clients.map((client) =>
+        client.syncFile(file, text, waitForDiagnostics).then(
+          (areDiagnosticsComplete) =>
+            areDiagnosticsComplete
+              ? []
+              : [{ serverID: client.serverID, reason: `did not respond within ${this.#diagnosticsTimeoutMs / 1000}s` }],
+          (error: unknown) => [{ serverID: client.serverID, reason: formatErrorReason(error) }],
+        ),
+      ),
     );
 
-    const timeoutFailures = syncedClients
-      .filter(({ areDiagnosticsComplete }) => !areDiagnosticsComplete)
-      .map(({ client }) => ({
-        serverID: client.serverID,
-        reason: `did not respond within ${this.#diagnosticsTimeoutMs / 1000}s`,
-      }));
-    const serverFailures = servers
-      .filter((server) => server.state === "error")
-      .map((server) => ({ serverID: server.serverID, reason: server.reason ?? "error" }));
+    // A server that crashed during the sync is reported once, with the error of its sync.
+    const failures = syncFailures.flat();
+    const crashFailures = this.#getFailuresOfCrashedServers(servers).filter(
+      (crashFailure) => !failures.some((failure) => failure.serverID === crashFailure.serverID),
+    );
 
-    return { failures: [...timeoutFailures, ...serverFailures] };
+    return { clients, unavailableServers, failures: [...failures, ...crashFailures] };
   }
 
   async dispose(): Promise<void> {
+    this.#isDisposed = true;
     clearInterval(this.#idleCheckTimer);
 
     this.#serverChangeListeners.clear();
@@ -153,7 +176,14 @@ export class LspManager {
 
   #isFileInsideProjectDirectory(file: string): boolean {
     const relativePath = path.relative(this.#projectDirectory, file);
-    return relativePath !== "" && !relativePath.startsWith("..") && !path.isAbsolute(relativePath);
+    const isOutsideProjectDirectory = relativePath === ".." || relativePath.startsWith(`..${path.sep}`);
+    return relativePath !== "" && !isOutsideProjectDirectory && !path.isAbsolute(relativePath);
+  }
+
+  #getFailuresOfCrashedServers(servers: readonly Server[]): ServerFailure[] {
+    return servers
+      .filter((server) => server.state === "error")
+      .map((server) => ({ serverID: server.serverID, reason: server.reason ?? "error" }));
   }
 
   async #getOrStartServer(definition: ServerDefinition, workspaceDirectory: string): Promise<Server> {
@@ -173,7 +203,7 @@ export class LspManager {
     const isServerAllowedToStart =
       server.state !== "unavailable" && (server.state !== "error" || isCrashCountWithinRestartLimit);
 
-    if (!server.client && isServerAllowedToStart) {
+    if (!server.client && isServerAllowedToStart && !this.#isDisposed) {
       server.clientStartup ??= this.#startServer(definition, server).finally(() => {
         server.clientStartup = undefined;
       });
@@ -188,7 +218,7 @@ export class LspManager {
 
     const launchConfig = await definition
       .findLaunchConfig(server.workspaceDirectory, this.#projectDirectory)
-      .catch((error: unknown) => ({ reason: error instanceof Error ? error.message : String(error) }));
+      .catch((error: unknown) => ({ reason: formatErrorReason(error) }));
     if ("reason" in launchConfig) {
       this.#setServerState(server, "unavailable", launchConfig.reason);
       return;
@@ -201,6 +231,12 @@ export class LspManager {
         launchConfig,
         this.#diagnosticsTimeoutMs,
       );
+      // A server that finished starting after the manager was disposed would otherwise keep running.
+      if (this.#isDisposed) {
+        await client.dispose();
+        return;
+      }
+
       client.addServerExitListener(() => {
         server.client = undefined;
         server.crashCount += 1;
@@ -216,7 +252,7 @@ export class LspManager {
     } catch (error) {
       server.crashCount = 0;
 
-      this.#setServerState(server, "error", error instanceof Error ? error.message : String(error));
+      this.#setServerState(server, "error", formatErrorReason(error));
     }
   }
 

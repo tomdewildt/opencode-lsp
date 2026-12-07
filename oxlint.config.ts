@@ -6,7 +6,6 @@ export default defineConfig({
   env: cloudflare.env,
   ignorePatterns: [...cloudflare.ignorePatterns, ".e2e/**", "dist/**", "test/e2e/fixtures/files/**"],
   rules: {
-    "eslint/no-console": "off",
     "eslint/no-promise-executor-return": "off",
     "quality/no-array-filter-map": "off",
     "quality/no-chained-type-assertions": "off",
@@ -26,4 +25,11 @@ export default defineConfig({
     "typescript/no-unsafe-type-assertion": "off",
     "unicorn/consistent-function-scoping": "off",
   },
+  overrides: [
+    {
+      // Command line scripts report their progress on the console.
+      files: ["test/e2e/scripts/**"],
+      rules: { "eslint/no-console": "off" },
+    },
+  ],
 });

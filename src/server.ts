@@ -12,10 +12,10 @@ import { DEFAULT_SERVER_DEFINITIONS, LspServerRegistry } from "./lsp/registry.ts
 import type { LspClientStartResult, LspLaunchResult, LspServerDefinition } from "./lsp/types.ts";
 import { LspWorkspaceFinder } from "./lsp/workspace.ts";
 import { parseOptions } from "./options.ts";
-import { registerSnapshot } from "./rpc.ts";
 import { OpencodeLspService } from "./service.ts";
-import { PLUGIN_ID } from "./shared.ts";
 import { DEFAULT_TOOL_DEFINITIONS, registerTools } from "./tools/registry.ts";
+import { PLUGIN_ID } from "./tui/rpc.ts";
+import { registerSnapshot } from "./tui/snapshot.ts";
 
 export default Plugin.define({
   id: PLUGIN_ID,

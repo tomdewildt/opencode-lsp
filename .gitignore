@@ -235,6 +235,6 @@ $RECYCLE.BIN/
 # E2E language servers
 .e2e/
 
-# E2E language servers output
+# E2E fixture output
 test/e2e/fixtures/files/rust/target/
 test/e2e/fixtures/files/rust/Cargo.lock

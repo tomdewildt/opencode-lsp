@@ -65,7 +65,7 @@ export class LspServer {
     };
   }
 
-  getDiagnosticsForUri(uri: DocumentUri): Diagnostic[] {
+  getDiagnosticsForUri(uri: DocumentUri): Array<Diagnostic> {
     return this.#client?.getDiagnosticsForUri(uri) ?? [];
   }
 

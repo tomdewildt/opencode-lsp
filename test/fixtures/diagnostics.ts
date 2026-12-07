@@ -7,7 +7,7 @@ export function buildFakeDiagnostic(message: string, severity?: DiagnosticSeveri
   return { range: { start: { line, character: 0 }, end: { line, character: 1 } }, severity, message };
 }
 
-export function buildFakeDiagnostics(count: number): Diagnostic[] {
+export function buildFakeDiagnostics(count: number): Array<Diagnostic> {
   return Array.from({ length: count }, (_, index) => buildFakeDiagnostic(`error ${index}`, 1, index));
 }
 
@@ -20,14 +20,18 @@ export const FAKE_CLIPPY_DIAGNOSTIC = buildFakeDiagnostic("equal expressions as 
 export type FakeTraceEvent =
   | { at: number; kind: "progress"; token: string; progress: "begin" | "end" }
   | { at: number; kind: "status"; isBusy: boolean }
-  | { at: number; kind: "push"; version: number; diagnostics: Diagnostic[] };
+  | { at: number; kind: "push"; version: number; diagnostics: Array<Diagnostic> };
 
 export function buildFakeSettleRequest(overrides: Partial<LspSettleRequest> = {}): LspSettleRequest {
   return { uri: FAKE_RUST_URI, version: 1, syncedAt: 0, ...overrides };
 }
 
 // Replays the trace in 10 ms steps, the way the client wakes up, and returns what the first settled check sees.
-export function findSettledDiagnostics(trace: readonly FakeTraceEvent[], request: LspSettleRequest, deadline = 10_000) {
+export function findSettledDiagnostics(
+  trace: ReadonlyArray<FakeTraceEvent>,
+  request: LspSettleRequest,
+  deadline = 10_000,
+) {
   const diagnostics = new LspDiagnostics();
   const activity = new LspServerActivity();
   const pendingEvents = trace.toSorted((first, second) => first.at - second.at);
@@ -52,7 +56,7 @@ export function findSettledDiagnostics(trace: readonly FakeTraceEvent[], request
 
 // rust-analyzer 1.97.1, cold start. `gap` is the time between the cancelled and the real flycheck;
 // the recorded run had 122 ms, and everything after it moves along with a longer gap.
-export function buildFakeColdTrace(gap = 122): FakeTraceEvent[] {
+export function buildFakeColdTrace(gap = 122): Array<FakeTraceEvent> {
   const shift = gap - 122;
   return [
     { at: 503, kind: "status", isBusy: true },
@@ -69,7 +73,7 @@ export function buildFakeColdTrace(gap = 122): FakeTraceEvent[] {
 }
 
 // rust-analyzer 1.97.1, warm edit and save: only the flycheck progress tells when the check is done.
-export function buildFakeWarmTrace(): FakeTraceEvent[] {
+export function buildFakeWarmTrace(): Array<FakeTraceEvent> {
   return [
     { at: -5000, kind: "push", version: 1, diagnostics: [] },
     { at: 159, kind: "progress", token: FAKE_FLYCHECK, progress: "begin" },

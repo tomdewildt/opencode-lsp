@@ -175,7 +175,7 @@ describe("LspClient", () => {
   it("records pushed diagnostics and tells listeners what changed", async () => {
     // Arrange
     const { client, connection } = await startFakeClient();
-    const notifiedChanges: unknown[] = [];
+    const notifiedChanges: Array<unknown> = [];
     client.addDiagnosticsListener((uri, previous, current) => notifiedChanges.push({ uri, previous, current }));
 
     // Act

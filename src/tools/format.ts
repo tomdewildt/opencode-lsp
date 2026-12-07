@@ -23,7 +23,10 @@ export interface ToolResultPage {
   limit: number;
 }
 
-export function getReportedDiagnostics(diagnostics: readonly Diagnostic[], severity: DiagnosticSeverity): Diagnostic[] {
+export function getReportedDiagnostics(
+  diagnostics: ReadonlyArray<Diagnostic>,
+  severity: DiagnosticSeverity,
+): Array<Diagnostic> {
   return diagnostics.filter((diagnostic) => (diagnostic.severity ?? DiagnosticSeverity.Error) <= severity);
 }
 
@@ -33,7 +36,7 @@ export function formatDiagnostic(diagnostic: Diagnostic): string {
   return `${label} [${line + 1}:${character + 1}] ${diagnostic.message}`;
 }
 
-export function formatDiagnosticsBlock(file: string, diagnostics: readonly Diagnostic[], note?: string): string {
+export function formatDiagnosticsBlock(file: string, diagnostics: ReadonlyArray<Diagnostic>, note?: string): string {
   const lines = diagnostics.map(formatDiagnostic);
   if (note) {
     lines.push(note);
@@ -52,7 +55,7 @@ export function formatDiagnosticsPage(
   const reportedDiagnostics = getReportedDiagnostics(diagnosedFile.diagnostics, severity);
   const pageDiagnostics = reportedDiagnostics.slice(page.offset, page.offset + page.limit);
 
-  const sections: string[] = [];
+  const sections: Array<string> = [];
   if (pageDiagnostics.length > 0) {
     sections.push(formatDiagnosticsBlock(diagnosedFile.file, pageDiagnostics));
     sections.push(formatPageNote(page, pageDiagnostics.length, reportedDiagnostics.length, noun));
@@ -72,7 +75,7 @@ export function formatIncompleteDiagnosticsNote(label: string, failure: ServerFa
   return `LSP diagnostics for ${label} are incomplete (${formatServerFailures([failure])}). Re-check later or run the project's type checker.`;
 }
 
-export function formatNoServerMessage(unavailableServers: readonly ServerFailure[]): string {
+export function formatNoServerMessage(unavailableServers: ReadonlyArray<ServerFailure>): string {
   return formatUnavailableServersNote("No LSP server available for this file type.", unavailableServers);
 }
 
@@ -132,7 +135,7 @@ export function formatToolResult(
 }
 
 function formatMatchingSymbols(
-  symbols: readonly LspWorkspaceSymbol[],
+  symbols: ReadonlyArray<LspWorkspaceSymbol>,
   symbol: string,
   projectDirectory: string,
 ): string {
@@ -168,7 +171,7 @@ function formatPageNote(page: ToolResultPage, pageCount: number, totalCount: num
   return `${note} Call again with offset ${pageEnd} for the next ones.`;
 }
 
-function formatServerFailures(failures: readonly ServerFailure[]): string {
+function formatServerFailures(failures: ReadonlyArray<ServerFailure>): string {
   return failures.map((failure) => `${failure.serverID}: ${failure.reason}`).join("; ");
 }
 
@@ -176,7 +179,7 @@ function formatSymbolPath(uri: string, projectDirectory: string): string {
   return uri.startsWith("file://") ? path.relative(projectDirectory, fileURLToPath(uri)) : uri;
 }
 
-function formatUnavailableServersNote(headline: string, unavailableServers: readonly ServerFailure[]): string {
+function formatUnavailableServersNote(headline: string, unavailableServers: ReadonlyArray<ServerFailure>): string {
   if (unavailableServers.length === 0) {
     return headline;
   }
@@ -185,8 +188,8 @@ function formatUnavailableServersNote(headline: string, unavailableServers: read
 
 function formatUnsupportedMessage(
   capability: keyof ServerCapabilities,
-  runningServerIDs: readonly string[],
-  unavailableServers: readonly ServerFailure[],
+  runningServerIDs: ReadonlyArray<string>,
+  unavailableServers: ReadonlyArray<ServerFailure>,
 ): string {
   if (runningServerIDs.length === 0) {
     return formatNoServerMessage(unavailableServers);

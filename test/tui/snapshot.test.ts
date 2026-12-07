@@ -5,14 +5,14 @@ import type { LspServerStatus } from "../../src/lsp/types.ts";
 import { registerSnapshot } from "../../src/tui/snapshot.ts";
 
 class FakeLspManager {
-  serverStatuses: LspServerStatus[] = [];
-  readonly #statusListeners: (() => void)[] = [];
+  serverStatuses: Array<LspServerStatus> = [];
+  readonly #statusListeners: Array<() => void> = [];
 
   getManager(): LspManager {
     return this as unknown as LspManager;
   }
 
-  getServerStatuses(): LspServerStatus[] {
+  getServerStatuses(): Array<LspServerStatus> {
     return this.serverStatuses;
   }
 
@@ -26,7 +26,7 @@ class FakeLspManager {
 }
 
 function buildFakeRpcApi() {
-  const emittedSnapshots: unknown[] = [];
+  const emittedSnapshots: Array<unknown> = [];
   let answerSnapshot = async (): Promise<unknown> => undefined;
   const rpcApi = {
     register: async (_rpc: unknown, handlers: { snapshot: () => Promise<unknown> }) => {

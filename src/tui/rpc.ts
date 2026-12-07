@@ -15,7 +15,7 @@ export type OpencodeLspPluginServerSnapshot = {
 
 export type OpencodeLspPluginSnapshot = {
   isEnabled: boolean;
-  servers: OpencodeLspPluginServerSnapshot[];
+  servers: Array<OpencodeLspPluginServerSnapshot>;
 };
 
 export const OpencodeLspRpc = Rpc.define({

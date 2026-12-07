@@ -36,7 +36,7 @@ export class LspBinaryFinder {
   async findLaunchConfig(
     name: string,
     directory: string,
-    args: readonly string[] = [],
+    args: ReadonlyArray<string> = [],
     protocol: LspProtocolConfig = {},
   ): Promise<LspLaunchResult> {
     const binary = await this.findBinary(name, directory);

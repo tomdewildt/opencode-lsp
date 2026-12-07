@@ -19,7 +19,7 @@ export interface TestCase {
 }
 
 const DIAGNOSTICS_TIMEOUT_MS = 30_000;
-const PLUGIN_CLEANUPS: (() => Promise<void> | void)[] = [];
+const PLUGIN_CLEANUPS: Array<() => Promise<void> | void> = [];
 
 // Only the test case's server runs, so another server's diagnostics or failures can't decide the outcome.
 function buildPluginOptions({ serverID, pluginOptions }: TestCase): object {
@@ -56,7 +56,7 @@ export async function startPlugin(testCase: TestCase, projectDirectory: string) 
 export async function sendToolRequest(
   toolName: string,
   input: object,
-  tools: OpencodeTool[],
+  tools: Array<OpencodeTool>,
 ): Promise<string | undefined> {
   const tool = tools.find(({ name }) => name === toolName);
   if (!tool) {
@@ -80,7 +80,7 @@ export async function sendToolRequest(
 export async function sendHoverRequest(
   { symbolName, isSymbolLookupByPosition }: TestCase,
   file: string,
-  tools: OpencodeTool[],
+  tools: Array<OpencodeTool>,
 ): Promise<string | undefined> {
   if (!symbolName) {
     return undefined;

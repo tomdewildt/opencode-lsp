@@ -15,7 +15,7 @@ import { ty } from "./definitions/ty.ts";
 import { typescript } from "./definitions/typescript.ts";
 import type { LspLaunchResult, LspServerDefinition } from "./types.ts";
 
-export const DEFAULT_SERVER_DEFINITIONS: readonly LspServerDefinition[] = [
+export const DEFAULT_SERVER_DEFINITIONS: ReadonlyArray<LspServerDefinition> = [
   ansible,
   clojureLsp,
   eslint,
@@ -31,27 +31,27 @@ export const DEFAULT_SERVER_DEFINITIONS: readonly LspServerDefinition[] = [
 ];
 
 export class LspServerRegistry {
-  readonly #definitions: readonly LspServerDefinition[];
+  readonly #definitions: ReadonlyArray<LspServerDefinition>;
 
-  constructor(defaultDefinitions: readonly LspServerDefinition[], options: OpencodeLspOptions) {
+  constructor(defaultDefinitions: ReadonlyArray<LspServerDefinition>, options: OpencodeLspOptions) {
     this.#definitions = [
       ...this.#buildDefaultDefinitions(defaultDefinitions, options),
       ...this.#buildCustomDefinitions(defaultDefinitions, options),
     ];
   }
 
-  getDefinitions(): readonly LspServerDefinition[] {
+  getDefinitions(): ReadonlyArray<LspServerDefinition> {
     return this.#definitions;
   }
 
-  getDefinitionsForFile(file: string): LspServerDefinition[] {
+  getDefinitionsForFile(file: string): Array<LspServerDefinition> {
     const extension = path.extname(file) || path.basename(file);
     return this.#definitions.filter(
       (definition) => definition.extensions === "all" || definition.extensions.includes(extension),
     );
   }
 
-  #getExtensions(extensions: readonly string[]): readonly string[] | "all" {
+  #getExtensions(extensions: ReadonlyArray<string>): ReadonlyArray<string> | "all" {
     // An empty extensions list in the options means every file.
     return extensions.length === 0 ? "all" : extensions;
   }
@@ -59,7 +59,7 @@ export class LspServerRegistry {
   #buildCustomDefinition(
     serverID: string,
     override: OpencodeLspServerOverride,
-    command: string[],
+    command: Array<string>,
   ): LspServerDefinition {
     return {
       id: serverID,
@@ -70,9 +70,9 @@ export class LspServerRegistry {
   }
 
   #buildCustomDefinitions(
-    defaultDefinitions: readonly LspServerDefinition[],
+    defaultDefinitions: ReadonlyArray<LspServerDefinition>,
     options: OpencodeLspOptions,
-  ): LspServerDefinition[] {
+  ): Array<LspServerDefinition> {
     const defaultServerIDs = new Set(defaultDefinitions.map((definition) => definition.id));
 
     return Object.entries(options.servers).flatMap(([serverID, override]) =>
@@ -83,9 +83,9 @@ export class LspServerRegistry {
   }
 
   #buildDefaultDefinitions(
-    defaultDefinitions: readonly LspServerDefinition[],
+    defaultDefinitions: ReadonlyArray<LspServerDefinition>,
     options: OpencodeLspOptions,
-  ): LspServerDefinition[] {
+  ): Array<LspServerDefinition> {
     const enabledDefinitions = defaultDefinitions.filter((definition) => {
       const override = options.servers[definition.id];
       return override ? !override.disabled : !definition.disabledByDefault;
@@ -129,7 +129,7 @@ export class LspServerRegistry {
     };
   }
 
-  #buildOverriddenLaunchConfig(command: string[], override: OpencodeLspServerOverride): LspLaunchResult {
+  #buildOverriddenLaunchConfig(command: Array<string>, override: OpencodeLspServerOverride): LspLaunchResult {
     return {
       status: "ok",
       process: { command, env: override.env },

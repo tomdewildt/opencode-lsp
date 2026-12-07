@@ -21,7 +21,7 @@ import { references } from "./definitions/references.ts";
 import { workspaceSymbols } from "./definitions/workspace-symbols.ts";
 import type { ToolDefinition, ToolInput } from "./tool.ts";
 
-export const DEFAULT_TOOL_DEFINITIONS: readonly ToolDefinition[] = [
+export const DEFAULT_TOOL_DEFINITIONS: ReadonlyArray<ToolDefinition> = [
   definition,
   references,
   hover,
@@ -35,7 +35,7 @@ export const DEFAULT_TOOL_DEFINITIONS: readonly ToolDefinition[] = [
 ];
 
 export function registerTools(
-  definitions: readonly ToolDefinition[],
+  definitions: ReadonlyArray<ToolDefinition>,
   directory: string,
   options: OpencodeLspOptions,
   api: OpencodeToolApi,

@@ -112,7 +112,7 @@ describe("OpencodeLspService", () => {
     await service.syncFiles([FILE]);
     const client = starter.clients[0]!;
     client.capabilities = { workspaceSymbolProvider: true, hoverProvider: true };
-    const hoverRequests: unknown[] = [];
+    const hoverRequests: Array<unknown> = [];
     client.answerRequest = async (method, params) => {
       if (method === "workspace/symbol") {
         return [buildFakeWorkspaceSymbol("greet", "file:///project/src/b.ts", 1)];
@@ -188,7 +188,7 @@ describe("OpencodeLspService", () => {
     await service.syncFiles([FILE]);
     const client = starter.clients[0]!;
     client.capabilities = { workspaceSymbolProvider: true };
-    const sentMethods: string[] = [];
+    const sentMethods: Array<string> = [];
     client.answerRequest = async (method) => void sentMethods.push(method);
 
     // Act
@@ -254,7 +254,7 @@ describe("OpencodeLspService", () => {
     // Arrange
     const { starter, service } = buildFakeService(["first", "second", "third"]);
     await service.syncFiles([FILE]);
-    const requests: unknown[] = [];
+    const requests: Array<unknown> = [];
     starter.clients.forEach((client, index) => {
       client.capabilities = index === 2 ? {} : { referencesProvider: true };
       client.answerRequest = async (_method, params) => {

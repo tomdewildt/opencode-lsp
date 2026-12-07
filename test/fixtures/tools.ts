@@ -6,7 +6,7 @@ import { FakeOpencodeLspService } from "./service.ts";
 import { buildFakeToolApi, FAKE_TOOL_CONTEXT } from "./tool-api.ts";
 
 interface FakeToolsSetup {
-  definitions?: readonly ToolDefinition[];
+  definitions?: ReadonlyArray<ToolDefinition>;
   permission?: object;
   rawOptions?: object;
 }

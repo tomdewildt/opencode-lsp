@@ -8,7 +8,7 @@ import { writeFakeProject } from "./fixtures/project.ts";
 
 process.env.PATH = [...E2E_BIN_DIRECTORIES, process.env.PATH].join(path.delimiter);
 
-const TEST_CASES: TestCase[] = [
+const TEST_CASES: Array<TestCase> = [
   {
     testName: "ansible",
     serverID: "ansible",

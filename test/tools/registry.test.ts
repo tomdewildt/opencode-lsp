@@ -42,7 +42,7 @@ describe("registerTools", () => {
 
   it("asks for the lsp permission with the tool and file", async () => {
     // Arrange
-    const permissionRequests: unknown[] = [];
+    const permissionRequests: Array<unknown> = [];
     const permission = { assert: async (request: unknown) => void permissionRequests.push(request) };
     const { projectDirectory, sendToolRequest } = await registerFakeTools({ permission });
 

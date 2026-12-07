@@ -14,8 +14,8 @@ export type LspClientStartResult = { status: "ok"; client: LspClient } | { statu
 
 export type LspDiagnosticsListener = (
   uri: DocumentUri,
-  previous: readonly Diagnostic[],
-  current: readonly Diagnostic[],
+  previous: ReadonlyArray<Diagnostic>,
+  current: ReadonlyArray<Diagnostic>,
 ) => void;
 
 export type LspRequestSender = Pick<LspClient, "sendRequest">;
@@ -25,7 +25,7 @@ export type LspLaunchResult =
   | { status: "unavailable"; reason: string };
 
 export interface LspProcessConfig {
-  command: string[];
+  command: Array<string>;
   env?: Record<string, string>;
 }
 
@@ -38,9 +38,9 @@ export interface LspProtocolConfig {
 
 export interface LspServerDefinition {
   id: string;
-  extensions: readonly string[] | "all";
+  extensions: ReadonlyArray<string> | "all";
   disabledByDefault?: boolean;
-  replacesServerIDs?: readonly string[];
+  replacesServerIDs?: ReadonlyArray<string>;
   findWorkspaceDirectory(file: string, finder: LspWorkspaceFinder): Promise<string | undefined>;
   findLaunchConfig(directory: string, finder: LspBinaryFinder): Promise<LspLaunchResult>;
 }

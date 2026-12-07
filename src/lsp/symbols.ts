@@ -25,7 +25,7 @@ export class LspSymbolQuery {
     return "range" in symbol.location ? symbol.location.range : undefined;
   }
 
-  findMatchingSymbols(symbols: readonly LspWorkspaceSymbol[]): LspWorkspaceSymbol[] {
+  findMatchingSymbols(symbols: ReadonlyArray<LspWorkspaceSymbol>): Array<LspWorkspaceSymbol> {
     const matchesByLocation = new Map<string, LspWorkspaceSymbol>();
 
     for (const symbol of symbols) {

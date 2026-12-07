@@ -4,10 +4,10 @@ import type { OpencodeToolEvent } from "../types.ts";
 
 export interface HookDefinition {
   name: string;
-  toolNames: readonly string[];
-  findFiles(event: OpencodeToolEvent): unknown[];
+  toolNames: ReadonlyArray<string>;
+  findFiles(event: OpencodeToolEvent): Array<unknown>;
   sendRequest(
-    files: string[],
+    files: Array<string>,
     event: OpencodeToolEvent,
     options: OpencodeLspOptions,
     directory: string,

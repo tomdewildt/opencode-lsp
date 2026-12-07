@@ -17,9 +17,9 @@ export const FAKE_WORKSPACE_DIRECTORY = "/project";
 export const FAKE_FILE_URI = "file:///project/src/app.ts";
 
 export class FakeLspClient {
-  readonly diagnosticsByUri = new Map<DocumentUri, Diagnostic[]>();
+  readonly diagnosticsByUri = new Map<DocumentUri, Array<Diagnostic>>();
   readonly exited: Promise<LspClientExit>;
-  readonly syncedDocuments: LspDocument[] = [];
+  readonly syncedDocuments: Array<LspDocument> = [];
   readonly #diagnosticsListeners = new Set<LspDiagnosticsListener>();
 
   answerRequest: (method: string, params: unknown) => Promise<unknown> = async () => {
@@ -36,7 +36,7 @@ export class FakeLspClient {
     });
   }
 
-  getDiagnosticsForUri(uri: DocumentUri): Diagnostic[] {
+  getDiagnosticsForUri(uri: DocumentUri): Array<Diagnostic> {
     return this.diagnosticsByUri.get(uri) ?? [];
   }
 
@@ -48,7 +48,7 @@ export class FakeLspClient {
     this.#diagnosticsListeners.add(listener);
   }
 
-  recordDiagnostics(uri: DocumentUri, diagnostics: Diagnostic[]): void {
+  recordDiagnostics(uri: DocumentUri, diagnostics: Array<Diagnostic>): void {
     const previous = this.getDiagnosticsForUri(uri);
     this.diagnosticsByUri.set(uri, diagnostics);
     for (const listener of this.#diagnosticsListeners) {
@@ -79,8 +79,8 @@ export class FakeLspClient {
 }
 
 export class FakeLspClientStarter {
-  readonly clients: FakeLspClient[] = [];
-  readonly startedServerIDs: string[] = [];
+  readonly clients: Array<FakeLspClient> = [];
+  readonly startedServerIDs: Array<string> = [];
 
   nextResult: FakeStartResult = "ok";
   startGate: Promise<void> = Promise.resolve();

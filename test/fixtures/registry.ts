@@ -3,11 +3,11 @@ import { DEFAULT_SERVER_DEFINITIONS, LspServerRegistry } from "../../src/lsp/reg
 import type { LspServerDefinition } from "../../src/lsp/types.ts";
 import { parseOptions } from "../../src/options.ts";
 
-export function getServerIDs(definitions: readonly LspServerDefinition[]): string[] {
+export function getServerIDs(definitions: ReadonlyArray<LspServerDefinition>): Array<string> {
   return definitions.map((definition) => definition.id);
 }
 
-export function findDefinition(definitions: readonly LspServerDefinition[], serverID: string) {
+export function findDefinition(definitions: ReadonlyArray<LspServerDefinition>, serverID: string) {
   return definitions.find((definition) => definition.id === serverID);
 }
 

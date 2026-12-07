@@ -62,7 +62,7 @@ export class LspProcessConnection implements LspConnection {
   }
 
   sendRequest<R>(method: string, params?: unknown, token?: CancellationToken): Promise<R> {
-    const args: unknown[] = [];
+    const args: Array<unknown> = [];
     if (params !== undefined) {
       args.push(params);
     }

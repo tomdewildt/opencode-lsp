@@ -31,7 +31,7 @@ export class LspManager {
     this.#clientStarter = clientStarter;
   }
 
-  getServerStatuses(): LspServerStatus[] {
+  getServerStatuses(): Array<LspServerStatus> {
     return this.#getServers()
       .map((server) => server.getStatus())
       .toSorted(
@@ -41,7 +41,7 @@ export class LspManager {
       );
   }
 
-  getDiagnosticsForUri(uri: DocumentUri): Diagnostic[] {
+  getDiagnosticsForUri(uri: DocumentUri): Array<Diagnostic> {
     const diagnostics = this.#getServers().flatMap((server) => server.getDiagnosticsForUri(uri));
     return LspDiagnostics.buildUniqueDiagnostics(diagnostics);
   }
@@ -50,7 +50,7 @@ export class LspManager {
     this.#serverStatusListeners.add(listener);
   }
 
-  async startServersForFile(file: string): Promise<LspServer[]> {
+  async startServersForFile(file: string): Promise<Array<LspServer>> {
     if (this.#isDisposed || !this.#workspaceFinder.isFileInProjectDirectory(file)) {
       return [];
     }
@@ -61,7 +61,7 @@ export class LspManager {
       definitions.map((definition) => definition.findWorkspaceDirectory(file, this.#workspaceFinder)),
     );
 
-    const servers: LspServer[] = [];
+    const servers: Array<LspServer> = [];
     for (const [index, definition] of definitions.entries()) {
       const directory = directories[index];
       if (directory) {
@@ -83,7 +83,7 @@ export class LspManager {
     this.#serversByKey.clear();
   }
 
-  #getServers(): LspServer[] {
+  #getServers(): Array<LspServer> {
     return [...this.#serversByKey.values()];
   }
 

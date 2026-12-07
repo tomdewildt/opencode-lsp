@@ -70,7 +70,7 @@ const CLIENT_CAPABILITIES: ClientCapabilities = {
 
 const SERVER_INITIALIZE_TIMEOUT_MS = 45_000;
 const SERVER_REQUEST_TIMEOUT_MS = 15_000;
-const SERVER_REQUEST_RETRYABLE_ERROR_CODES: readonly number[] = [
+const SERVER_REQUEST_RETRYABLE_ERROR_CODES: ReadonlyArray<number> = [
   LSPErrorCodes.ContentModified,
   LSPErrorCodes.ServerCancelled,
 ];
@@ -108,7 +108,7 @@ export class LspClient {
   readonly #diagnosticsListeners = new Set<LspDiagnosticsListener>();
   readonly #events = new EventEmitter<{ change: [] }>();
 
-  readonly #fileWatchersByRegistrationID = new Map<string, FileSystemWatcher[]>();
+  readonly #fileWatchersByRegistrationID = new Map<string, Array<FileSystemWatcher>>();
   readonly #pullRegistrationsByID = new Map<string, DiagnosticRegistrationOptions>();
   readonly #registrationHandlersByMethod: Readonly<Record<string, LspRegistrationHandler>> = {
     [DocumentDiagnosticRequest.method]: {
@@ -160,7 +160,7 @@ export class LspClient {
     this.#addMessageHandlers();
   }
 
-  getDiagnosticsForUri(uri: DocumentUri): Diagnostic[] {
+  getDiagnosticsForUri(uri: DocumentUri): Array<Diagnostic> {
     return this.#diagnostics.getDiagnosticsForUri(uri);
   }
 
@@ -270,7 +270,7 @@ export class LspClient {
     await this.#connection.dispose();
   }
 
-  #getDocumentPullRegistrations(): DiagnosticRegistrationOptions[] {
+  #getDocumentPullRegistrations(): Array<DiagnosticRegistrationOptions> {
     return [...this.#pullRegistrationsByID.values()].filter((registration) => !registration.workspaceDiagnostics);
   }
 
@@ -339,9 +339,9 @@ export class LspClient {
     document: LspDocument,
     version: number,
     syncedDocument: LspSyncedDocument | undefined,
-  ): LspSyncNotification[] {
+  ): Array<LspSyncNotification> {
     const { requestedUri: uri, text } = document;
-    const notifications: LspSyncNotification[] = [];
+    const notifications: Array<LspSyncNotification> = [];
 
     const changeType = syncedDocument ? FileChangeType.Changed : FileChangeType.Created;
     if (this.#isFileWatched(uri, changeType)) {
@@ -414,7 +414,7 @@ export class LspClient {
     connection.onRequest<UnregistrationParams>(UnregistrationRequest.method, (params) =>
       this.#recordUnregistrations(params),
     );
-    connection.onRequest<{ items: { section?: string }[] }>(ConfigurationRequest.method, ({ items }) =>
+    connection.onRequest<{ items: Array<{ section?: string }> }>(ConfigurationRequest.method, ({ items }) =>
       items.map((item) => this.#getConfigurationSection(item.section)),
     );
     connection.onRequest(WorkspaceFoldersRequest.method, () => [

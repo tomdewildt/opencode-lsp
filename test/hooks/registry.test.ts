@@ -266,7 +266,7 @@ describe("registerHooks", () => {
       tool: "edit",
       input: { path: "src/a.ts" },
       result: { output: {}, content: [{ type: "text", text: "Edited." }] as never },
-    })) as unknown as { type: string; text: string }[];
+    })) as unknown as Array<{ type: string; text: string }>;
 
     // Assert
     expect(content).toHaveLength(2);

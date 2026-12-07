@@ -195,7 +195,7 @@ describe("LspServer", () => {
   it("tells its status listeners about every state change", async () => {
     // Arrange
     const { server } = buildFakeServer();
-    const states: string[] = [];
+    const states: Array<string> = [];
     server.addStatusListener(() => states.push(server.getStatus().state));
 
     // Act
@@ -209,7 +209,7 @@ describe("LspServer", () => {
   it("passes its client's diagnostics changes on to its listeners", async () => {
     // Arrange
     const { starter, server } = buildFakeServer();
-    const changedUris: string[] = [];
+    const changedUris: Array<string> = [];
     server.addDiagnosticsListener((uri) => changedUris.push(uri));
     await server.start(0);
 

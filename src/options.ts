@@ -11,8 +11,8 @@ const SEVERITY_BY_NAME: Readonly<Record<string, DiagnosticSeverity>> = {
 
 export interface OpencodeLspServerOverride {
   disabled?: boolean;
-  command?: string[];
-  extensions?: string[];
+  command?: Array<string>;
+  extensions?: Array<string>;
   env?: Record<string, string>;
   options?: Record<string, unknown>;
 }
@@ -53,7 +53,7 @@ function isRecord(value: unknown): value is Record<string, unknown> {
   return typeof value === "object" && value !== null && !Array.isArray(value);
 }
 
-function isStringArray(value: unknown): value is string[] {
+function isStringArray(value: unknown): value is Array<string> {
   return Array.isArray(value) && value.every((item) => typeof item === "string");
 }
 

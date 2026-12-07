@@ -6,10 +6,10 @@ import { FakeLspClientStarter } from "./client.ts";
 import { writeFakeProject } from "./project.ts";
 import { buildFakeServerDefinition } from "./server.ts";
 
-const FAKE_MANAGERS: LspManager[] = [];
+const FAKE_MANAGERS: Array<LspManager> = [];
 
 // Each package with a package.json is its own workspace.
-export async function buildFakeManager(serverIDs: string[] = ["alpha"]) {
+export async function buildFakeManager(serverIDs: Array<string> = ["alpha"]) {
   const projectDirectory = await writeFakeProject({
     "main.ts": "",
     "packages/web/package.json": "{}",

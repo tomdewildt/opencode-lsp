@@ -4,7 +4,7 @@ import { getToolField } from "../hook.ts";
 import type { HookDefinition } from "../hook.ts";
 
 interface EditTool {
-  findEditedFiles: (event: OpencodeToolEvent) => unknown[];
+  findEditedFiles: (event: OpencodeToolEvent) => Array<unknown>;
   shouldReportRelatedFiles: boolean;
 }
 
@@ -42,7 +42,7 @@ export const edit: HookDefinition = {
   },
 };
 
-function findFilesEditedByPatch(metadata: unknown): unknown[] {
+function findFilesEditedByPatch(metadata: unknown): Array<unknown> {
   const files = getToolField(metadata, "files");
   if (!Array.isArray(files)) {
     return [];
@@ -52,9 +52,9 @@ function findFilesEditedByPatch(metadata: unknown): unknown[] {
 }
 
 function buildToolResultContent<C>(
-  content: string | readonly C[] | undefined,
+  content: string | ReadonlyArray<C> | undefined,
   text: string,
-): string | readonly (C | { type: "text"; text: string })[] | undefined {
+): string | ReadonlyArray<C | { type: "text"; text: string }> | undefined {
   if (!text || content === undefined) {
     return content;
   }

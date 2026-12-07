@@ -212,7 +212,7 @@ export class OpencodeLspService {
       capability,
       runningServerIDs: runningServers.map((server) => server.serverID),
       unavailableServers,
-      failedServers: failedServers,
+      failedServers,
     };
   }
 

@@ -116,7 +116,7 @@ async function sendPermissionRequest(
     action: "lsp",
     resources: ["*"],
     save: ["*"],
-    metadata: { tool: tool, path: file },
+    metadata: { tool, path: file },
     source: { type: "tool", messageID: context.messageID, id: context.id },
   });
 }

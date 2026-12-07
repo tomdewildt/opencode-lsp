@@ -8,7 +8,6 @@ export default defineConfig({
   rules: {
     "eslint/no-console": "off",
     "eslint/no-promise-executor-return": "off",
-    "eslint/object-shorthand": "off",
     "quality/no-array-filter-map": "off",
     "quality/no-chained-type-assertions": "off",
     "quality/no-conditional-empty-object-spread": "off",

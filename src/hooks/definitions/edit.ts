@@ -1,81 +1,64 @@
-import type { Plugin } from "@opencode/plugin";
-import path from "node:path";
-import type { Diagnostic, DiagnosticSeverity } from "vscode-languageserver-protocol";
-import type { LegacyLspManager as LspManager } from "../../lsp/legacy.ts";
-import type { OpencodeLspOptions as Options } from "../../options.ts";
-import { buildToolResultContent, getFilesEditedByToolCall } from "../adapter.ts";
-import { formatDiagnosticsReport, formatDiagnosticsSignature, type FileDiagnostics } from "../format.ts";
+import type { OpencodeToolEvent } from "../../types.ts";
+import { formatDiagnosticsReport } from "../format.ts";
+import { getToolField, type HookDefinition } from "../hook.ts";
 
-function findOtherFilesWithChangedDiagnostics(
-  diagnosticsBefore: ReadonlyMap<string, readonly Diagnostic[]>,
-  diagnosticsAfter: ReadonlyMap<string, readonly Diagnostic[]>,
-  editedFiles: readonly string[],
-  severity: DiagnosticSeverity,
-): FileDiagnostics[] {
-  const otherFileDiagnostics: FileDiagnostics[] = [];
-
-  for (const [file, diagnostics] of diagnosticsAfter) {
-    if (editedFiles.includes(file)) {
-      continue;
-    }
-
-    const signatureBefore = formatDiagnosticsSignature(diagnosticsBefore.get(file) ?? [], severity);
-    const signatureAfter = formatDiagnosticsSignature(diagnostics, severity);
-    if (signatureBefore !== signatureAfter) {
-      otherFileDiagnostics.push({ file, diagnostics });
-    }
-  }
-
-  return otherFileDiagnostics;
+interface EditTool {
+  findEditedFiles: (event: OpencodeToolEvent) => unknown[];
+  shouldReportRelatedFiles: boolean;
 }
 
-export function registerEditHook(
-  toolApi: Plugin.Context["tool"],
-  manager: Pick<LspManager, "getDiagnostics" | "getDiagnosticsForFile" | "syncFileToServers">,
-  projectDirectory: string,
-  options: Options,
-) {
-  // After an edit, write or patch, appends the LSP diagnostics of the edited files to the tool result.
-  return toolApi.hook("execute.after", async (event) => {
-    if (event.status !== "completed") {
-      return;
-    }
+const EDIT_TOOLS_BY_NAME: Readonly<Record<string, EditTool>> = {
+  edit: {
+    findEditedFiles: ({ input }) => [getToolField(input, "path")],
+    shouldReportRelatedFiles: false,
+  },
+  write: {
+    findEditedFiles: ({ input, result }) => [getToolField(result.output, "target") ?? getToolField(input, "path")],
+    shouldReportRelatedFiles: true,
+  },
+  patch: {
+    findEditedFiles: ({ result }) => findFilesEditedByPatch(result.metadata),
+    shouldReportRelatedFiles: false,
+  },
+};
 
-    const editedFiles = getFilesEditedByToolCall(event.tool, event.input, event.result.output, projectDirectory);
-    if (editedFiles.length === 0) {
-      return;
-    }
-
+export const edit: HookDefinition = {
+  name: "edit",
+  toolNames: Object.keys(EDIT_TOOLS_BY_NAME),
+  findFiles: (event) => EDIT_TOOLS_BY_NAME[event.tool]?.findEditedFiles(event) ?? [],
+  sendRequest: async (files, event, options, directory, service) => {
+    const { shouldReportRelatedFiles } = EDIT_TOOLS_BY_NAME[event.tool]!;
     try {
-      const diagnosticsBeforeSync = event.tool === "write" ? manager.getDiagnostics() : new Map();
-      const editedFileDiagnostics = await Promise.all(
-        editedFiles.map(async (file) => {
-          const { failures } = await manager.syncFileToServers(file, true);
-          const diagnostics = manager.getDiagnosticsForFile(file);
-          return { file, label: path.relative(projectDirectory, file), diagnostics, failures };
-        }),
-      );
-
-      // Only a write also reports other files, and only the ones whose diagnostics changed during the sync.
-      const otherFileDiagnostics =
-        event.tool === "write"
-          ? findOtherFilesWithChangedDiagnostics(
-              diagnosticsBeforeSync,
-              manager.getDiagnostics(),
-              editedFiles,
-              options.severity,
-            )
-          : [];
-
-      const diagnosticsReport = formatDiagnosticsReport(
-        event.tool,
-        editedFileDiagnostics,
-        otherFileDiagnostics,
-        options.severity,
-      );
-      event.result = { ...event.result, content: buildToolResultContent(event.result.content, diagnosticsReport) };
+      const report = await service.diagnoseFiles(files, {
+        timeoutMs: options.diagnosticsTimeoutMs,
+        shouldReportRelatedFiles,
+      });
+      const text = formatDiagnosticsReport(report, directory, options);
+      event.result = { ...event.result, content: buildToolResultContent(event.result.content, text) };
     } catch {
       // Diagnostics are best effort, never fail the edit that triggered them.
     }
-  });
+  },
+};
+
+function findFilesEditedByPatch(metadata: unknown): unknown[] {
+  const files = getToolField(metadata, "files");
+  if (!Array.isArray(files)) {
+    return [];
+  }
+
+  return files.filter((file) => getToolField(file, "status") !== "deleted").map((file) => getToolField(file, "file"));
+}
+
+function buildToolResultContent<C>(
+  content: string | readonly C[] | undefined,
+  text: string,
+): string | readonly (C | { type: "text"; text: string })[] | undefined {
+  if (!text || content === undefined) {
+    return content;
+  }
+  if (typeof content === "string") {
+    return content + text;
+  }
+  return [...content, { type: "text", text }];
 }

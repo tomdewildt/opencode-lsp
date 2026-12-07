@@ -1,11 +1,66 @@
+import type { ServerCapabilities } from "vscode-languageserver-protocol";
+
 import { LspDocumentStore } from "../../src/lsp/documents.ts";
 import { LspManager } from "../../src/lsp/manager.ts";
 import { LspServerRegistry } from "../../src/lsp/registry.ts";
 import { LspWorkspaceFinder } from "../../src/lsp/workspace.ts";
 import { parseOptions } from "../../src/options.ts";
+import type {
+  DiagnosedFile,
+  DiagnoseFilesOptions,
+  DiagnosticsReport,
+  PositionRequestInput,
+  ToolRequestResult,
+} from "../../src/service.ts";
 import { OpencodeLspService } from "../../src/service.ts";
 import { FakeLspClientStarter } from "./client.ts";
 import { buildFakeServerDefinition } from "./server.ts";
+
+export class FakeOpencodeLspService {
+  diagnosticsReport: DiagnosticsReport = { diagnosedFiles: [], relatedFiles: [] };
+  toolRequestResult: ToolRequestResult = { status: "ok", results: [] };
+  readonly syncRequests: string[][] = [];
+  readonly diagnoseRequests: { files: readonly string[]; options: DiagnoseFilesOptions }[] = [];
+  readonly toolRequests: { capability: keyof ServerCapabilities; input: string | PositionRequestInput }[] = [];
+
+  // The adapters take the concrete service; this fake covers every member they call.
+  getService(): OpencodeLspService {
+    return this as unknown as OpencodeLspService;
+  }
+
+  async syncFiles(files: readonly string[]): Promise<void> {
+    this.syncRequests.push([...files]);
+  }
+
+  async diagnoseFiles(files: readonly string[], options: DiagnoseFilesOptions): Promise<DiagnosticsReport> {
+    this.diagnoseRequests.push({ files, options });
+    return this.diagnosticsReport;
+  }
+
+  async sendFileRequest(file: string, capability: keyof ServerCapabilities): Promise<ToolRequestResult> {
+    this.toolRequests.push({ capability, input: file });
+    return this.toolRequestResult;
+  }
+
+  async sendPositionRequest(
+    input: PositionRequestInput,
+    capability: keyof ServerCapabilities,
+  ): Promise<ToolRequestResult> {
+    this.toolRequests.push({ capability, input });
+    return this.toolRequestResult;
+  }
+}
+
+export function buildFakeDiagnosedFile(overrides: Partial<DiagnosedFile> = {}): DiagnosedFile {
+  return {
+    file: "/project/src/a.ts",
+    runningServerIDs: ["typescript"],
+    unavailableServers: [],
+    diagnostics: [],
+    failedServers: [],
+    ...overrides,
+  };
+}
 
 export function buildFakeService(
   serverIDs: readonly string[] = ["first"],

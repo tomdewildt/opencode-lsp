@@ -1,4 +1,5 @@
 import { Plugin } from "@opencode/plugin/tui";
+
 import { LspRpc } from "./rpc.ts";
 import {
   EMPTY_PLUGIN_SNAPSHOT,

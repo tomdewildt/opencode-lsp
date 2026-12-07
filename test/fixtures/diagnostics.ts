@@ -1,13 +1,9 @@
 import type { Diagnostic, DiagnosticSeverity } from "vscode-languageserver-protocol";
-import type { EditedFileDiagnostics } from "../../src/hooks/format.ts";
+
 import { LspDiagnostics, LspServerActivity, type LspSettleRequest } from "../../src/lsp/diagnostics.ts";
 
 export function buildFakeDiagnostic(message: string, severity?: DiagnosticSeverity, line = 0): Diagnostic {
   return { range: { start: { line, character: 0 }, end: { line, character: 1 } }, severity, message };
-}
-
-export function buildFakeEditedFileDiagnostics(overrides: Partial<EditedFileDiagnostics> = {}): EditedFileDiagnostics {
-  return { file: "/project/src/a.ts", label: "src/a.ts", diagnostics: [], failures: [], ...overrides };
 }
 
 export const FAKE_RUST_URI = "file:///project/src/main.rs";

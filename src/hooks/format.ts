@@ -1,124 +1,138 @@
-import { type Diagnostic, DiagnosticSeverity } from "vscode-languageserver-protocol";
-import type { SyncFileToServersResult } from "../lsp/legacy.ts";
+import path from "node:path";
 
-export interface FileDiagnostics {
-  file: string;
-  diagnostics: readonly Diagnostic[];
-}
+import type { Diagnostic, DiagnosticSeverity } from "vscode-languageserver-protocol";
 
-export interface EditedFileDiagnostics extends FileDiagnostics {
-  label: string;
-  failures: SyncFileToServersResult["failures"];
-}
+import type { OpencodeLspOptions } from "../options.ts";
+import type { DiagnosedFile, DiagnosticsReport, RelatedFile } from "../service.ts";
+import {
+  formatDiagnostic,
+  formatDiagnosticsBlock,
+  formatIncompleteDiagnosticsNote,
+  formatSeverityNoun,
+  getReportedDiagnostics,
+} from "../tools/format.ts";
+import { DIAGNOSTICS_TOOL_NAME } from "../tools/tool.ts";
 
 const MAX_REPORTED_DIAGNOSTICS_PER_FILE = 20;
-const MAX_REPORTED_OTHER_FILES = 5;
-const MAX_REPORTED_OTHER_FILE_DIAGNOSTICS = 30;
-const LABEL_BY_SEVERITY: Readonly<Record<DiagnosticSeverity, string>> = {
-  [DiagnosticSeverity.Error]: "ERROR",
-  [DiagnosticSeverity.Warning]: "WARN",
-  [DiagnosticSeverity.Information]: "INFO",
-  [DiagnosticSeverity.Hint]: "HINT",
-};
+const MAX_REPORTED_RELATED_FILES = 5;
+const MAX_REPORTED_RELATED_FILE_DIAGNOSTICS = 30;
+
+interface ReportedFile {
+  file: string;
+  diagnostics: Diagnostic[];
+}
 
 export function formatDiagnosticsReport(
-  toolName: string,
-  editedFileDiagnostics: readonly EditedFileDiagnostics[],
-  otherFileDiagnostics: readonly FileDiagnostics[],
-  severity: DiagnosticSeverity,
+  report: DiagnosticsReport,
+  directory: string,
+  options: OpencodeLspOptions,
 ): string {
-  // A patch can edit several files, so each gets its own heading. An edit or write only edits "this file".
-  const heading = (editedFile: EditedFileDiagnostics) =>
-    toolName === "patch" ? `in ${editedFile.label}` : "in this file";
+  const diagnosedFileSections = report.diagnosedFiles.flatMap((diagnosedFile) => {
+    const label = path.relative(directory, diagnosedFile.file);
+    const heading = report.diagnosedFiles.length > 1 ? `in ${label}` : "in this file";
+    return formatDiagnosedFileSections(diagnosedFile, label, heading, options);
+  });
 
-  const editedFilesReport = editedFileDiagnostics
-    .map((editedFile) => formatEditedFileReport(editedFile, heading(editedFile), severity))
-    .join("");
+  const relatedFiles = buildChangedRelatedFiles(report.relatedFiles, options.severity);
+  const relatedFileSections = formatRelatedFileSections(relatedFiles, options);
 
-  return editedFilesReport + formatOtherFilesReport(otherFileDiagnostics, severity);
+  return [...diagnosedFileSections, ...relatedFileSections].map((section) => `\n\n${section}`).join("");
 }
 
-export function formatDiagnosticsSignature(diagnostics: readonly Diagnostic[], severity: DiagnosticSeverity): string {
-  return filterBySeverity(diagnostics, severity).map(formatDiagnostic).sort().join("\n");
+function hasReportedDiagnosticsChanged(
+  { previousDiagnostics, currentDiagnostics }: RelatedFile,
+  severity: DiagnosticSeverity,
+): boolean {
+  const formatSignature = (diagnostics: readonly Diagnostic[]) =>
+    getReportedDiagnostics(diagnostics, severity).map(formatDiagnostic).sort().join("\n");
+  return formatSignature(previousDiagnostics) !== formatSignature(currentDiagnostics);
 }
 
-function formatEditedFileReport(
-  editedFile: EditedFileDiagnostics,
+function buildChangedRelatedFiles(files: readonly RelatedFile[], severity: DiagnosticSeverity): ReportedFile[] {
+  return files
+    .filter((file) => hasReportedDiagnosticsChanged(file, severity))
+    .map(({ file, currentDiagnostics }) => ({
+      file,
+      diagnostics: getReportedDiagnostics(currentDiagnostics, severity),
+    }))
+    .filter(({ diagnostics }) => diagnostics.length > 0);
+}
+
+function formatDiagnosedFileSections(
+  diagnosedFile: DiagnosedFile,
+  label: string,
   heading: string,
-  severity: DiagnosticSeverity,
-): string {
-  const diagnosticsBlock = formatDiagnosticsBlock(
-    editedFile.file,
-    editedFile.diagnostics,
-    severity,
+  options: OpencodeLspOptions,
+): string[] {
+  const notes = diagnosedFile.failedServers.map((failure) => formatIncompleteDiagnosticsNote(label, failure));
+
+  const diagnostics = getReportedDiagnostics(diagnosedFile.diagnostics, options.severity);
+  if (diagnostics.length === 0) {
+    return notes;
+  }
+
+  const block = formatReportedFileBlock(
+    { file: diagnosedFile.file, diagnostics },
     MAX_REPORTED_DIAGNOSTICS_PER_FILE,
+    options,
   );
 
-  const diagnosticsSection = diagnosticsBlock
-    ? `\n\nLSP ${formatSeverityNoun(severity)} detected ${heading}, please fix:\n${diagnosticsBlock}`
-    : "";
-
-  return diagnosticsSection + formatFailureNotes(editedFile);
+  return [`LSP ${formatSeverityNoun(options.severity)} detected ${heading}, please fix:\n${block}`, ...notes];
 }
 
-function formatOtherFilesReport(otherFiles: readonly FileDiagnostics[], severity: DiagnosticSeverity): string {
-  const otherFileSections: string[] = [];
+function formatHiddenNote(note: string, hint: string, options: OpencodeLspOptions): string {
+  if (options.tools[DIAGNOSTICS_TOOL_NAME]?.disabled) {
+    return note;
+  }
+  return `${note} ${hint}`;
+}
 
-  let remainingDiagnostics = MAX_REPORTED_OTHER_FILE_DIAGNOSTICS;
-  for (const otherFile of otherFiles) {
-    const limit = Math.min(MAX_REPORTED_DIAGNOSTICS_PER_FILE, remainingDiagnostics);
-    const diagnosticsBlock = formatDiagnosticsBlock(otherFile.file, otherFile.diagnostics, severity, limit);
-    if (!diagnosticsBlock) {
-      continue;
-    }
+function formatHiddenRelatedFilesNote(files: readonly ReportedFile[], options: OpencodeLspOptions): string {
+  const noun = files.length === 1 ? "file" : "files";
+  const list = files.map(({ file, diagnostics }) => `${file} (${diagnostics.length})`).join(", ");
 
-    otherFileSections.push(`\n\nLSP ${formatSeverityNoun(severity)} detected in other files:\n${diagnosticsBlock}`);
-    remainingDiagnostics -= Math.min(filterBySeverity(otherFile.diagnostics, severity).length, limit);
-    if (otherFileSections.length >= MAX_REPORTED_OTHER_FILES || remainingDiagnostics <= 0) {
+  return formatHiddenNote(
+    `LSP ${formatSeverityNoun(options.severity)} also changed in ${files.length} more ${noun}: ${list}.`,
+    `Call ${DIAGNOSTICS_TOOL_NAME} with their path to read them.`,
+    options,
+  );
+}
+
+function formatRelatedFileSections(files: readonly ReportedFile[], options: OpencodeLspOptions): string[] {
+  const sections: string[] = [];
+  let remaining = MAX_REPORTED_RELATED_FILE_DIAGNOSTICS;
+  for (const reportedFile of files) {
+    if (sections.length === MAX_REPORTED_RELATED_FILES || remaining === 0) {
       break;
     }
+
+    const limit = Math.min(MAX_REPORTED_DIAGNOSTICS_PER_FILE, remaining);
+    const block = formatReportedFileBlock(reportedFile, limit, options);
+    sections.push(`LSP ${formatSeverityNoun(options.severity)} detected in other files:\n${block}`);
+    remaining -= Math.min(reportedFile.diagnostics.length, limit);
   }
 
-  return otherFileSections.join("");
+  const hiddenFiles = files.slice(sections.length);
+  if (hiddenFiles.length > 0) {
+    sections.push(formatHiddenRelatedFilesNote(hiddenFiles, options));
+  }
+  return sections;
 }
 
-function formatFailureNotes(editedFile: EditedFileDiagnostics): string {
-  return editedFile.failures
-    .map(
-      (failure) =>
-        `\n\nLSP diagnostics for ${editedFile.label} are incomplete (${failure.serverID}: ${failure.reason}). Re-check later or run the project's type checker.`,
-    )
-    .join("");
-}
-
-function formatDiagnosticsBlock(
-  file: string,
-  diagnostics: readonly Diagnostic[],
-  severity: DiagnosticSeverity,
+function formatReportedFileBlock(
+  { file, diagnostics }: ReportedFile,
   limit: number,
+  options: OpencodeLspOptions,
 ): string {
-  const reportedDiagnostics = filterBySeverity(diagnostics, severity);
-  if (reportedDiagnostics.length === 0) {
-    return "";
+  const hiddenDiagnosticCount = diagnostics.length - limit;
+  if (hiddenDiagnosticCount <= 0) {
+    return formatDiagnosticsBlock(file, diagnostics);
   }
 
-  const hiddenCount = reportedDiagnostics.length - limit;
-  const hiddenNote = hiddenCount > 0 ? `\n... and ${hiddenCount} more` : "";
-  const lines = reportedDiagnostics.slice(0, limit).map(formatDiagnostic).join("\n");
-
-  return `<diagnostics file="${file}">\n${lines}${hiddenNote}\n</diagnostics>`;
-}
-
-function formatDiagnostic(diagnostic: Diagnostic): string {
-  const severityLabel = LABEL_BY_SEVERITY[diagnostic.severity ?? DiagnosticSeverity.Error];
-  const { line, character } = diagnostic.range.start;
-  return `${severityLabel} [${line + 1}:${character + 1}] ${diagnostic.message}`;
-}
-
-function formatSeverityNoun(severity: DiagnosticSeverity): string {
-  return severity === DiagnosticSeverity.Error ? "errors" : "diagnostics";
-}
-
-function filterBySeverity(diagnostics: readonly Diagnostic[], severity: DiagnosticSeverity): Diagnostic[] {
-  return diagnostics.filter((diagnostic) => (diagnostic.severity ?? DiagnosticSeverity.Error) <= severity);
+  const note = formatHiddenNote(
+    `... and ${hiddenDiagnosticCount} more.`,
+    `Call ${DIAGNOSTICS_TOOL_NAME} with path "${file}" and offset ${limit} to read them.`,
+    options,
+  );
+  return formatDiagnosticsBlock(file, diagnostics.slice(0, limit), note);
 }

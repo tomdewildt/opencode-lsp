@@ -16,7 +16,6 @@ export default defineConfig({
     "typescript/no-misused-promises": "off",
     "typescript/no-non-null-assertion": "off",
     "typescript/no-unnecessary-type-assertion": "off",
-    "typescript/no-unsafe-return": "off",
     "typescript/no-unsafe-type-assertion": "off",
   },
   overrides: [
@@ -24,6 +23,11 @@ export default defineConfig({
       // The sidebar's JSX renders opentui elements, so the DOM property list doesn't apply.
       files: ["**/*.tsx"],
       rules: { "react/no-unknown-property": "off" },
+    },
+    {
+      // Solid's JSX element type refers to DOM types, which this project doesn't load, so JSX values are untyped.
+      files: ["**/*.tsx"],
+      rules: { "typescript/no-unsafe-return": "off" },
     },
     {
       // Command line scripts report their progress on the console.

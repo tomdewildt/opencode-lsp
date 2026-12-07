@@ -9,6 +9,7 @@ export default defineConfig({
     // filter().map() reads better than the single flatMap or reduce pass this rule asks for.
     "quality/no-array-filter-map": "off",
     "quality/no-chained-type-assertions": "off",
+    // Lookup tables and option maps are keyed by runtime strings, such as extensions, tool names and option keys.
     "quality/no-known-value-widening": "off",
     "quality/no-unknown-returns": "off",
     "quality/no-unsafe-dictionary-type": "off",

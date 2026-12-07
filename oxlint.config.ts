@@ -16,14 +16,14 @@ export default defineConfig({
     "quality/no-unknown-returns": "off",
     // LSP settings, plugin options and raw tool input are free-form JSON, so their values have no fixed shape.
     "quality/no-unsafe-dictionary-type": "off",
-    // JSON from LSP servers, the opencode rpc and tool input is cast after its shape is checked; test fakes are partial.
-    "typescript/no-unsafe-type-assertion": "off",
   },
   overrides: [
     // Opentui elements have their own props.
     { files: ["**/*.tsx"], rules: { "react/no-unknown-property": "off" } },
     // Bun types rejects matchers as void, but they return a promise.
     { files: ["**/*.test.ts"], rules: { "typescript/await-thenable": "off" } },
+    // Test fakes stand in for part of an interface.
+    { files: ["test/**"], rules: { "typescript/no-unsafe-type-assertion": "off" } },
     // Scripts print their progress.
     { files: ["test/e2e/scripts/**"], rules: { "eslint/no-console": "off" } },
   ],

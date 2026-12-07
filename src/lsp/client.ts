@@ -113,6 +113,7 @@ export class LspClient {
   readonly #registrationHandlersByMethod: Readonly<Record<string, LspRegistrationHandler>> = {
     [DocumentDiagnosticRequest.method]: {
       add: ({ id, registerOptions }) =>
+        // oxlint-disable-next-line typescript/no-unsafe-type-assertion -- the method decides the options' shape
         this.#pullRegistrationsByID.set(id, registerOptions as DiagnosticRegistrationOptions),
       remove: ({ id }) => this.#pullRegistrationsByID.delete(id),
     },
@@ -120,6 +121,7 @@ export class LspClient {
       add: ({ id, registerOptions }) =>
         this.#fileWatchersByRegistrationID.set(
           id,
+          // oxlint-disable-next-line typescript/no-unsafe-type-assertion -- the method decides the options' shape
           (registerOptions as DidChangeWatchedFilesRegistrationOptions).watchers,
         ),
       remove: ({ id }) => this.#fileWatchersByRegistrationID.delete(id),
@@ -286,10 +288,7 @@ export class LspClient {
     }
 
     const value = section.split(".").reduce<unknown>((current, key) => {
-      if (typeof current !== "object" || current === null || !(key in current)) {
-        return undefined;
-      }
-      return (current as Record<string, unknown>)[key];
+      return isRecord(current) ? current[key] : undefined;
     }, configuration);
 
     return value ?? {};
@@ -555,4 +554,8 @@ export class LspClient {
       clearTimeout(timer);
     }
   }
+}
+
+function isRecord(value: unknown): value is Record<string, unknown> {
+  return typeof value === "object" && value !== null && !Array.isArray(value);
 }

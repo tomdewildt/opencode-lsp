@@ -1,3 +1,4 @@
+import { isRecord } from "../options.ts";
 import type { OpencodeLspOptions } from "../options.ts";
 import type { OpencodeLspService } from "../service.ts";
 import type { OpencodeToolEvent } from "../types.ts";
@@ -16,8 +17,5 @@ export interface HookDefinition {
 }
 
 export function getToolField(toolData: unknown, key: string): unknown {
-  if (typeof toolData !== "object" || toolData === null) {
-    return undefined;
-  }
-  return (toolData as Record<string, unknown>)[key];
+  return isRecord(toolData) ? toolData[key] : undefined;
 }

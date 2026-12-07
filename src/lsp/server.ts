@@ -148,7 +148,10 @@ export class LspServer {
     if (this.#state === "ready") {
       return { serverID: this.serverID, status: "ok", value };
     }
+    return this.#buildFailure();
+  }
 
+  #buildFailure(): LspServerResult<never> {
     const reason = this.#reason ?? this.#state;
     if (this.#state === "crashed" || this.#state === "failed") {
       return { serverID: this.serverID, status: "failed", reason };
@@ -223,7 +226,7 @@ export class LspServer {
   async #sendToClient<T>(send: (client: LspClient) => Promise<T>): Promise<LspServerResult<T>> {
     const client = this.#client;
     if (!client) {
-      return this.#buildResult(undefined as T);
+      return this.#buildFailure();
     }
 
     try {

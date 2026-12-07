@@ -25,7 +25,11 @@ export function registerSidebar(context: Plugin.Context): () => void {
   });
   const rpc = context.client.rpc(OpencodeLspRpc);
 
-  const recordSnapshot = (projectDirectory: string, snapshot: OpencodeLspPluginSnapshot): void => {
+  // Snapshots arrive over the rpc, so one with another shape is dropped.
+  const recordSnapshot = (projectDirectory: string, snapshot: unknown): void => {
+    if (!isOpencodeLspPluginSnapshot(snapshot)) {
+      return;
+    }
     updateStorage((draft) => {
       draft.snapshotsByProjectDirectory[projectDirectory] = snapshot;
     });
@@ -44,14 +48,14 @@ export function registerSidebar(context: Plugin.Context): () => void {
       .then((snapshot) => {
         // An update event that arrived in the meantime is newer than this answer, so it is kept.
         if (!storage.snapshotsByProjectDirectory[projectDirectory]) {
-          recordSnapshot(projectDirectory, snapshot as OpencodeLspPluginSnapshot);
+          recordSnapshot(projectDirectory, snapshot);
         }
       })
       .catch(() => undefined);
   };
 
   const disposeEventListener = rpc.events.on("updated", (event) =>
-    recordSnapshot(event.location.directory, event.data as OpencodeLspPluginSnapshot),
+    recordSnapshot(event.location.directory, event.data),
   );
 
   const disposeUiSlot = context.ui.slot({
@@ -117,5 +121,31 @@ function renderServerRow(server: OpencodeLspPluginServerSnapshot, nameWidth: num
       {formatServerName(server).padEnd(nameWidth)}
       <span style={{ fg: getStateColor(server.state, theme) }}>{LABEL_BY_STATE[server.state]}</span>
     </text>
+  );
+}
+
+function isOpencodeLspPluginSnapshot(value: unknown): value is OpencodeLspPluginSnapshot {
+  if (typeof value !== "object" || value === null || !("isEnabled" in value) || !("servers" in value)) {
+    return false;
+  }
+  return (
+    typeof value.isEnabled === "boolean" &&
+    Array.isArray(value.servers) &&
+    value.servers.every(isOpencodeLspPluginServerSnapshot)
+  );
+}
+
+function isOpencodeLspPluginServerSnapshot(value: unknown): value is OpencodeLspPluginServerSnapshot {
+  if (typeof value !== "object" || value === null) {
+    return false;
+  }
+  if (!("serverID" in value) || !("workspaceDirectory" in value) || !("state" in value)) {
+    return false;
+  }
+  return (
+    typeof value.serverID === "string" &&
+    typeof value.workspaceDirectory === "string" &&
+    typeof value.state === "string" &&
+    value.state in LABEL_BY_STATE
   );
 }

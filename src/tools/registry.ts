@@ -1,5 +1,6 @@
 import path from "node:path";
 
+import { isRecord } from "../options.ts";
 import type { OpencodeLspOptions } from "../options.ts";
 import type { OpencodeLspService } from "../service.ts";
 import type {
@@ -83,25 +84,41 @@ function buildTool(
 }
 
 function parseToolInput(input: unknown): ToolInput {
-  const parsedInput = (typeof input === "object" && input !== null ? input : {}) as Record<string, unknown>;
-  if (typeof parsedInput.path !== "string") {
+  const fields = isRecord(input) ? input : {};
+  const path = fields.path;
+  if (typeof path !== "string") {
     throw new Error("`path` must be a string.");
   }
 
-  for (const [key, minimum] of Object.entries({ line: 1, character: 1, offset: 0, limit: 1 })) {
-    const value = parsedInput[key];
-    if (value !== undefined && (!Number.isInteger(value) || (value as number) < minimum)) {
+  const parsedInput: ToolInput = { path };
+  for (const [key, minimum] of [
+    ["line", 1],
+    ["character", 1],
+    ["offset", 0],
+    ["limit", 1],
+  ] as const) {
+    const value = fields[key];
+    if (value === undefined) {
+      continue;
+    }
+    if (typeof value !== "number" || !Number.isInteger(value) || value < minimum) {
       throw new Error(`\`${key}\` must be an integer of at least ${minimum}.`);
     }
+    parsedInput[key] = value;
   }
 
-  for (const key of ["symbol", "query"]) {
-    if (parsedInput[key] !== undefined && typeof parsedInput[key] !== "string") {
+  for (const key of ["symbol", "query"] as const) {
+    const value = fields[key];
+    if (value === undefined) {
+      continue;
+    }
+    if (typeof value !== "string") {
       throw new Error(`\`${key}\` must be a string.`);
     }
+    parsedInput[key] = value;
   }
 
-  return parsedInput as unknown as ToolInput;
+  return parsedInput;
 }
 
 async function sendPermissionRequest(

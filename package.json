@@ -31,7 +31,7 @@
   "scripts": {
     "build": "bun run build.ts",
     "lint": "oxlint --ignore-pattern='test/e2e/fixtures/files/**' build.ts src/ test/",
-    "format": "oxfmt --check build.ts src/ test/",
+    "format": "oxfmt --check build.ts oxfmt.config.ts src/ test/",
     "types": "tsc --noEmit",
     "test": "bun run test:unit && bun run test:e2e",
     "test:unit": "bun --config=bunfig.unit.toml test",

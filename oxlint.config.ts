@@ -6,6 +6,7 @@ export default defineConfig({
   env: cloudflare.env,
   ignorePatterns: [...cloudflare.ignorePatterns, ".e2e/**", "dist/**", "test/e2e/fixtures/files/**"],
   rules: {
+    // filter().map() reads better than the single flatMap or reduce pass this rule asks for.
     "quality/no-array-filter-map": "off",
     "quality/no-chained-type-assertions": "off",
     "quality/no-known-value-widening": "off",

@@ -8,8 +8,6 @@ export default defineConfig({
   rules: {
     // filter().map() reads better than the single flatMap or reduce pass this rule asks for.
     "quality/no-array-filter-map": "off",
-    // Test fakes implement only the part of an interface the code under test uses, so they are cast through unknown.
-    "quality/no-chained-type-assertions": "off",
     // Lookup tables and option maps are keyed by runtime strings, such as extensions, tool names and option keys.
     "quality/no-known-value-widening": "off",
     // Request handlers and results carry JSON whose shape depends on the LSP method or opencode tool.
@@ -23,7 +21,10 @@ export default defineConfig({
     // Bun types rejects matchers as void, but they return a promise.
     { files: ["**/*.test.ts"], rules: { "typescript/await-thenable": "off" } },
     // Test fakes stand in for part of an interface.
-    { files: ["test/**"], rules: { "typescript/no-unsafe-type-assertion": "off" } },
+    {
+      files: ["test/**"],
+      rules: { "quality/no-chained-type-assertions": "off", "typescript/no-unsafe-type-assertion": "off" },
+    },
     // Scripts print their progress.
     { files: ["test/e2e/scripts/**"], rules: { "eslint/no-console": "off" } },
   ],

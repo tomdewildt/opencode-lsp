@@ -20,20 +20,11 @@ export default defineConfig({
     "typescript/no-unsafe-type-assertion": "off",
   },
   overrides: [
-    {
-      // The sidebar's JSX renders opentui elements, so the DOM property list doesn't apply.
-      files: ["**/*.tsx"],
-      rules: { "react/no-unknown-property": "off" },
-    },
-    {
-      // Bun types `expect(...).rejects` matchers as returning void, but they return a promise that must be awaited.
-      files: ["**/*.test.ts"],
-      rules: { "typescript/await-thenable": "off" },
-    },
-    {
-      // Command line scripts report their progress on the console.
-      files: ["test/e2e/scripts/**"],
-      rules: { "eslint/no-console": "off" },
-    },
+    // Opentui elements have their own props.
+    { files: ["**/*.tsx"], rules: { "react/no-unknown-property": "off" } },
+    // Bun types rejects matchers as void, but they return a promise.
+    { files: ["**/*.test.ts"], rules: { "typescript/await-thenable": "off" } },
+    // Scripts print their progress.
+    { files: ["test/e2e/scripts/**"], rules: { "eslint/no-console": "off" } },
   ],
 });

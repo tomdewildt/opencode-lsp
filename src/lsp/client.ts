@@ -491,9 +491,9 @@ export class LspClient {
 
     const response = this.#connection.sendRequest<InitializeResult>(InitializeRequest.method, params);
     // A server that dies while starting fails right away instead of after the whole initialize timeout.
-    const exitedEarly = this.#connection.exited.then(({ code }) =>
-      Promise.reject(new Error(`exited with code ${code}`)),
-    );
+    const exitedEarly = this.#connection.exited.then(({ code }) => {
+      throw new Error(`exited with code ${code}`);
+    });
 
     const { capabilities } = await this.#waitForResponse(
       Promise.race([response, exitedEarly]),

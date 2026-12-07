@@ -8,6 +8,7 @@ export default defineConfig({
   rules: {
     // filter().map() reads better than the single flatMap or reduce pass this rule asks for.
     "quality/no-array-filter-map": "off",
+    // Test fakes implement only the part of an interface the code under test uses, so they are cast through unknown.
     "quality/no-chained-type-assertions": "off",
     // Lookup tables and option maps are keyed by runtime strings, such as extensions, tool names and option keys.
     "quality/no-known-value-widening": "off",

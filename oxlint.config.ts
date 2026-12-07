@@ -11,6 +11,7 @@ export default defineConfig({
     "quality/no-chained-type-assertions": "off",
     // Lookup tables and option maps are keyed by runtime strings, such as extensions, tool names and option keys.
     "quality/no-known-value-widening": "off",
+    // Request handlers and results carry JSON whose shape depends on the LSP method or opencode tool.
     "quality/no-unknown-returns": "off",
     // LSP settings, plugin options and raw tool input are free-form JSON, so their values have no fixed shape.
     "quality/no-unsafe-dictionary-type": "off",

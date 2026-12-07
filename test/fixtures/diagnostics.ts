@@ -1,6 +1,7 @@
 import type { Diagnostic, DiagnosticSeverity } from "vscode-languageserver-protocol";
 
-import { LspDiagnostics, LspServerActivity, type LspSettleRequest } from "../../src/lsp/diagnostics.ts";
+import { LspDiagnostics, LspServerActivity } from "../../src/lsp/diagnostics.ts";
+import type { LspSettleRequest } from "../../src/lsp/diagnostics.ts";
 
 export function buildFakeDiagnostic(message: string, severity?: DiagnosticSeverity, line = 0): Diagnostic {
   return { range: { start: { line, character: 0 }, end: { line, character: 1 } }, severity, message };

@@ -1,19 +1,20 @@
 import { fileURLToPath, pathToFileURL } from "node:url";
 
-import {
-  type Diagnostic,
-  type DocumentUri,
-  type Position,
-  type ServerCapabilities,
-  type TextDocumentIdentifier,
-  type TextDocumentPositionParams,
-  WorkspaceSymbolRequest,
+import { WorkspaceSymbolRequest } from "vscode-languageserver-protocol";
+import type {
+  Diagnostic,
+  DocumentUri,
+  Position,
+  ServerCapabilities,
+  TextDocumentIdentifier,
+  TextDocumentPositionParams,
 } from "vscode-languageserver-protocol";
 
 import type { LspDocumentStore } from "./lsp/documents.ts";
 import type { LspManager } from "./lsp/manager.ts";
 import type { LspServer } from "./lsp/server.ts";
-import { LspSymbolQuery, type LspWorkspaceSymbol } from "./lsp/symbols.ts";
+import { LspSymbolQuery } from "./lsp/symbols.ts";
+import type { LspWorkspaceSymbol } from "./lsp/symbols.ts";
 import type { LspDiagnosticsListener, LspDocument, LspRequestSender, LspServerResult } from "./lsp/types.ts";
 
 export interface DiagnoseFilesOptions {

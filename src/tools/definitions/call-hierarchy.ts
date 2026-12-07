@@ -1,7 +1,8 @@
 import { CallHierarchyPrepareRequest } from "vscode-languageserver-protocol";
 
 import { formatToolError, formatToolResult } from "../format.ts";
-import { type ToolDefinition, parsePositionInput, POSITION_INPUT } from "../tool.ts";
+import { parsePositionInput, POSITION_INPUT } from "../tool.ts";
+import type { ToolDefinition } from "../tool.ts";
 
 export const callHierarchy: ToolDefinition = {
   name: "lsp_call_hierarchy",

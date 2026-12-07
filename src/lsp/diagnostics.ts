@@ -1,10 +1,5 @@
-import {
-  type Diagnostic,
-  type DocumentDiagnosticReport,
-  DocumentDiagnosticReportKind,
-  type DocumentUri,
-  type ProgressToken,
-} from "vscode-languageserver-protocol";
+import { DocumentDiagnosticReportKind } from "vscode-languageserver-protocol";
+import type { Diagnostic, DocumentDiagnosticReport, DocumentUri, ProgressToken } from "vscode-languageserver-protocol";
 
 export const DEFAULT_PULL_IDENTIFIER = "";
 

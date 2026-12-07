@@ -3,12 +3,8 @@ import { Show } from "solid-js";
 
 import type { LspServerState } from "../lsp/types.ts";
 import type { OpencodeTheme } from "../types.ts";
-import {
-  EMPTY_OPENCODE_LSP_PLUGIN_SNAPSHOT,
-  OpencodeLspRpc,
-  type OpencodeLspPluginServerSnapshot,
-  type OpencodeLspPluginSnapshot,
-} from "./rpc.ts";
+import { EMPTY_OPENCODE_LSP_PLUGIN_SNAPSHOT, OpencodeLspRpc } from "./rpc.ts";
+import type { OpencodeLspPluginServerSnapshot, OpencodeLspPluginSnapshot } from "./rpc.ts";
 
 const LABEL_BY_STATE: Readonly<Record<LspServerState, string>> = {
   idle: "inactive",

@@ -12,9 +12,9 @@ import {
   FAKE_FLYCHECK,
   FAKE_FLYCHECK_PREFIX,
   FAKE_RUST_URI,
-  type FakeTraceEvent,
   findSettledDiagnostics,
 } from "../fixtures/diagnostics.ts";
+import type { FakeTraceEvent } from "../fixtures/diagnostics.ts";
 
 describe("LspDiagnostics", () => {
   describe("rust-analyzer traces", () => {

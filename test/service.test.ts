@@ -1,11 +1,7 @@
 import { describe, expect, it } from "bun:test";
 
-import {
-  DocumentSymbolRequest,
-  HoverRequest,
-  ReferencesRequest,
-  type TextDocumentPositionParams,
-} from "vscode-languageserver-protocol";
+import { DocumentSymbolRequest, HoverRequest, ReferencesRequest } from "vscode-languageserver-protocol";
+import type { TextDocumentPositionParams } from "vscode-languageserver-protocol";
 
 import type { LspRequestSender } from "../src/lsp/types.ts";
 import { buildFakeDiagnostic } from "./fixtures/diagnostics.ts";

@@ -1,6 +1,7 @@
 import type { OpencodeToolEvent } from "../../types.ts";
 import { formatDiagnosticsReport } from "../format.ts";
-import { getToolField, type HookDefinition } from "../hook.ts";
+import { getToolField } from "../hook.ts";
+import type { HookDefinition } from "../hook.ts";
 
 interface EditTool {
   findEditedFiles: (event: OpencodeToolEvent) => unknown[];

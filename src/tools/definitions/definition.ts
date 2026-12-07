@@ -1,7 +1,8 @@
 import { DefinitionRequest } from "vscode-languageserver-protocol";
 
 import { formatToolError, formatToolResult } from "../format.ts";
-import { type ToolDefinition, parsePositionInput, POSITION_INPUT } from "../tool.ts";
+import { parsePositionInput, POSITION_INPUT } from "../tool.ts";
+import type { ToolDefinition } from "../tool.ts";
 
 export const definition: ToolDefinition = {
   name: "lsp_definition",

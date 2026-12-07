@@ -1,9 +1,11 @@
 import path from "node:path";
 import { fileURLToPath } from "node:url";
 
-import { type Diagnostic, DiagnosticSeverity, type ServerCapabilities } from "vscode-languageserver-protocol";
+import { DiagnosticSeverity } from "vscode-languageserver-protocol";
+import type { Diagnostic, ServerCapabilities } from "vscode-languageserver-protocol";
 
-import { LspSymbolQuery, type LspWorkspaceSymbol } from "../lsp/symbols.ts";
+import { LspSymbolQuery } from "../lsp/symbols.ts";
+import type { LspWorkspaceSymbol } from "../lsp/symbols.ts";
 import type { DiagnosedFile, ServerFailure, ToolRequestResult } from "../service.ts";
 import type { OpencodeToolResult } from "../types.ts";
 import { WORKSPACE_SYMBOLS_TOOL_NAME } from "./definitions/workspace-symbols.ts";

@@ -4,49 +4,52 @@ import { fileURLToPath, pathToFileURL } from "node:url";
 
 import {
   CancellationTokenSource,
-  type ClientCapabilities,
   ConfigurationRequest,
-  type Diagnostic,
   DiagnosticRefreshRequest,
-  type DiagnosticRegistrationOptions,
   DidChangeTextDocumentNotification,
   DidChangeWatchedFilesNotification,
-  type DidChangeWatchedFilesRegistrationOptions,
   DidOpenTextDocumentNotification,
   DidSaveTextDocumentNotification,
-  type DocumentDiagnosticReport,
   DocumentDiagnosticRequest,
-  type DocumentUri,
   ExitNotification,
   FileChangeType,
-  type FileSystemWatcher,
   InitializedNotification,
   InitializeRequest,
-  type InitializeResult,
   LSPErrorCodes,
-  type ProgressToken,
   PublishDiagnosticsNotification,
-  type PublishDiagnosticsParams,
-  type Registration,
-  type RegistrationParams,
   RegistrationRequest,
-  type RequestParam,
-  type RequestType,
   ResponseError,
-  type ServerCapabilities,
   ShutdownRequest,
   TextDocumentSyncKind,
-  type Unregistration,
-  type UnregistrationParams,
   UnregistrationRequest,
   WatchKind,
   WorkDoneProgressCreateRequest,
   WorkspaceFoldersRequest,
 } from "vscode-languageserver-protocol";
+import type {
+  ClientCapabilities,
+  Diagnostic,
+  DiagnosticRegistrationOptions,
+  DidChangeWatchedFilesRegistrationOptions,
+  DocumentDiagnosticReport,
+  DocumentUri,
+  FileSystemWatcher,
+  InitializeResult,
+  ProgressToken,
+  PublishDiagnosticsParams,
+  Registration,
+  RegistrationParams,
+  RequestParam,
+  RequestType,
+  ServerCapabilities,
+  Unregistration,
+  UnregistrationParams,
+} from "vscode-languageserver-protocol";
 import { TextDocument } from "vscode-languageserver-textdocument";
 
 import type { LspConnection } from "./connection.ts";
-import { DEFAULT_PULL_IDENTIFIER, LspDiagnostics, LspServerActivity, type LspSettleRequest } from "./diagnostics.ts";
+import { DEFAULT_PULL_IDENTIFIER, LspDiagnostics, LspServerActivity } from "./diagnostics.ts";
+import type { LspSettleRequest } from "./diagnostics.ts";
 import { LANGUAGE_IDS } from "./language.ts";
 import type { LspClientExit, LspDiagnosticsListener, LspDocument, LspProtocolConfig } from "./types.ts";
 

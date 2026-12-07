@@ -2,7 +2,8 @@ import path from "node:path";
 
 import type { LspManager } from "../lsp/manager.ts";
 import type { OpencodeRpcApi } from "../types.ts";
-import { type OpencodeLspPluginSnapshot, OpencodeLspRpc } from "./rpc.ts";
+import { OpencodeLspRpc } from "./rpc.ts";
+import type { OpencodeLspPluginSnapshot } from "./rpc.ts";
 
 export async function registerSnapshot(
   isEnabled: boolean,

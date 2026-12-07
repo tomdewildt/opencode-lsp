@@ -1,7 +1,8 @@
 import { ReferencesRequest } from "vscode-languageserver-protocol";
 
 import { formatToolError, formatToolResult } from "../format.ts";
-import { type ToolDefinition, parsePositionInput, POSITION_INPUT } from "../tool.ts";
+import { parsePositionInput, POSITION_INPUT } from "../tool.ts";
+import type { ToolDefinition } from "../tool.ts";
 
 export const references: ToolDefinition = {
   name: "lsp_references",

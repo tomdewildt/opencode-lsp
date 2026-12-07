@@ -28,7 +28,7 @@ export class LspProcessConnection implements LspConnection {
 
   static async start(config: LspProcessConfig, directory: string): Promise<LspProcessConnection> {
     const [command, ...args] = config.command;
-    const subprocess = spawn(command!, args, {
+    const subprocess = spawn(command, args, {
       cwd: directory,
       env: { ...process.env, ...config.env },
       stdio: "pipe",

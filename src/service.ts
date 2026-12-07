@@ -244,7 +244,7 @@ export class OpencodeLspService {
     const file = fileURLToPath(uri);
     const { text } = await this.#documents.readDocument(file);
     const position = query.findSymbolNamePosition(text, LspSymbolQuery.getSymbolRange(match)!);
-    const symbolServer = symbolServers[symbolsPerServer.findIndex((symbols) => symbols.includes(match))]!;
+    const symbolServer = symbolServers[symbolsPerServer.findIndex((symbols) => symbols.includes(match))];
 
     return { status: "found", file, position, symbolServer };
   }
@@ -282,14 +282,14 @@ export class OpencodeLspService {
     if (result.status !== "ok") {
       return [];
     }
-    return (result.value ?? []) as Array<LspWorkspaceSymbol>;
+    return result.value ?? [];
   }
 
   async #syncDocument(file: string, servers: ReadonlyArray<LspServer>): Promise<SyncedFile> {
     const document = await this.#documents.readDocument(file);
     const results = await Promise.all(servers.map((server) => server.syncDocument(document)));
 
-    const runningServers = servers.filter((_, index) => results[index]!.status === "ok");
+    const runningServers = servers.filter((_, index) => results[index].status === "ok");
     const unavailableServers = results
       .filter((result) => result.status === "unavailable")
       .map((result) => this.#buildServerFailure(result));

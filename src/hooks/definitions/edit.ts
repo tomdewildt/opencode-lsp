@@ -28,7 +28,7 @@ export const edit: HookDefinition = {
   toolNames: Object.keys(EDIT_TOOLS_BY_NAME),
   findFiles: (event) => EDIT_TOOLS_BY_NAME[event.tool]?.findEditedFiles(event) ?? [],
   sendRequest: async (files, event, options, directory, service) => {
-    const { shouldReportRelatedFiles } = EDIT_TOOLS_BY_NAME[event.tool]!;
+    const { shouldReportRelatedFiles } = EDIT_TOOLS_BY_NAME[event.tool];
     try {
       const report = await service.diagnoseFiles(files, {
         timeoutMs: options.diagnosticsTimeoutMs,

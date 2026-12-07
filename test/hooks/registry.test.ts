@@ -176,7 +176,7 @@ describe("registerHooks", () => {
     // Assert
     expect(content).toContain("LSP errors detected in a.ts, please fix:");
     expect(content).toContain("LSP errors detected in b.ts, please fix:");
-    expect(service.diagnoseRequests[0]!.files).toEqual(["/project/a.ts", "/project/b.ts"]);
+    expect(service.diagnoseRequests[0].files).toEqual(["/project/a.ts", "/project/b.ts"]);
   });
 
   it("reports the related files a write broke, but not their unchanged errors", async () => {
@@ -270,7 +270,7 @@ describe("registerHooks", () => {
 
     // Assert
     expect(content).toHaveLength(2);
-    expect(content[1]!.text).toContain("ERROR [1:1] Broken.");
+    expect(content[1].text).toContain("ERROR [1:1] Broken.");
   });
 
   it("leaves the result alone when the edited file is clean", async () => {

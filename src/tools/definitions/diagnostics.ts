@@ -38,7 +38,7 @@ export const diagnostics: ToolDefinition = {
       shouldReportRelatedFiles: false,
     });
 
-    const diagnosedFile = report.diagnosedFiles[0]!;
+    const diagnosedFile = report.diagnosedFiles[0];
     if (diagnosedFile.runningServerIDs.length === 0 && diagnosedFile.failedServers.length === 0) {
       throw new Error(formatNoServerMessage(diagnosedFile.unavailableServers));
     }

@@ -15,7 +15,7 @@ export interface TestCase {
   symbolName?: string;
   isSymbolLookupByPosition?: boolean;
   nodeModulesDirectory?: string;
-  pluginOptions?: object;
+  pluginOptions?: { servers?: Record<string, object> };
 }
 
 const DIAGNOSTICS_TIMEOUT_MS = 30_000;
@@ -23,7 +23,7 @@ const PLUGIN_CLEANUPS: Array<() => Promise<void> | void> = [];
 
 // Only the test case's server runs, so another server's diagnostics or failures can't decide the outcome.
 function buildPluginOptions({ serverID, pluginOptions }: TestCase): object {
-  const testServerOverrides = (pluginOptions as { servers?: Record<string, object> } | undefined)?.servers ?? {};
+  const testServerOverrides = pluginOptions?.servers ?? {};
   const otherServerOverrides = Object.fromEntries(
     DEFAULT_SERVER_DEFINITIONS.filter(({ id }) => id !== serverID).map(({ id }) => [id, { disabled: true }]),
   );
@@ -63,7 +63,7 @@ export async function sendToolRequest(
     throw new Error(`No tool named ${toolName}`);
   }
   try {
-    const result = await tool.execute(input as never, FAKE_TOOL_CONTEXT);
+    const result = await tool.execute(input, FAKE_TOOL_CONTEXT);
     return String(result.content);
   } catch (error) {
     if (

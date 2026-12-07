@@ -100,8 +100,8 @@ describe("LspManager", () => {
     const diagnostic = buildFakeDiagnostic("x");
     const otherDiagnostic = { ...diagnostic, message: "y" };
     await manager.startServersForFile(file);
-    starter.clients[0]!.recordDiagnostics(uri, [diagnostic]);
-    starter.clients[1]!.recordDiagnostics(uri, [diagnostic, otherDiagnostic]);
+    starter.clients[0].recordDiagnostics(uri, [diagnostic]);
+    starter.clients[1].recordDiagnostics(uri, [diagnostic, otherDiagnostic]);
 
     // Act
     const diagnostics = manager.getDiagnosticsForUri(uri);
@@ -121,7 +121,7 @@ describe("LspManager", () => {
     const servers = await manager.startServersForFile(file);
 
     // Assert
-    expect(starter.clients[0]!.isDisposed).toBe(true);
+    expect(starter.clients[0].isDisposed).toBe(true);
     expect(servers).toEqual([]);
     expect(manager.getServerStatuses()).toEqual([]);
   });

@@ -33,7 +33,7 @@ export async function registerFakeTools({
     if (!tool) {
       throw new Error(`No tool named ${toolName}`);
     }
-    const result = await tool.execute(input as never, FAKE_TOOL_CONTEXT);
+    const result = await tool.execute(input, FAKE_TOOL_CONTEXT);
     return String(result.content);
   };
 

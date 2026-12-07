@@ -18,8 +18,10 @@ const LABEL_BY_STATE: Readonly<Record<LspServerState, string>> = {
 
 export function registerSidebar(context: Plugin.Context): () => void {
   // Every tui receives the snapshots of all project directories, so they are kept per project directory.
-  const [storage, updateStorage] = context.storage.memory("lsp", {
-    initial: { snapshotsByProjectDirectory: {} as Record<string, OpencodeLspPluginSnapshot> },
+  const [storage, updateStorage] = context.storage.memory<{
+    snapshotsByProjectDirectory: Record<string, OpencodeLspPluginSnapshot>;
+  }>("lsp", {
+    initial: { snapshotsByProjectDirectory: {} },
   });
   const rpc = context.client.rpc(OpencodeLspRpc);
 

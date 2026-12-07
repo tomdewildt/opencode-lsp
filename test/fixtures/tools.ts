@@ -28,7 +28,7 @@ export async function registerFakeTools({
     permission as never,
   );
 
-  const sendToolRequest = async (toolName: string, input: object): Promise<string> => {
+  const sendToolRequest = async (toolName: string, input: unknown): Promise<string> => {
     const tool = getRegisteredTools().find(({ name }) => name === toolName);
     if (!tool) {
       throw new Error(`No tool named ${toolName}`);

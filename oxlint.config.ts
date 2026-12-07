@@ -10,7 +10,6 @@ export default defineConfig({
     "quality/no-array-filter-map": "off",
     "quality/no-chained-type-assertions": "off",
     "quality/no-known-value-widening": "off",
-    "quality/no-object-parameters": "off",
     "quality/no-unknown-returns": "off",
     "quality/no-unsafe-dictionary-type": "off",
     "typescript/no-unsafe-type-assertion": "off",

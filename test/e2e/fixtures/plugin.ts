@@ -2,6 +2,7 @@ import { TextDocument } from "vscode-languageserver-textdocument";
 
 import { DEFAULT_SERVER_DEFINITIONS } from "../../../src/lsp/registry.ts";
 import plugin from "../../../src/server.ts";
+import type { ToolInput } from "../../../src/tools/tool.ts";
 import type { OpencodeTool } from "../../../src/types.ts";
 import { buildFakeToolApi, FAKE_TOOL_CONTEXT } from "../../fixtures/tool-api.ts";
 
@@ -55,7 +56,7 @@ export async function startPlugin(testCase: TestCase, projectDirectory: string) 
 // Returns undefined when the server does not support the request, so the case skips what its server can't do.
 export async function sendToolRequest(
   toolName: string,
-  input: object,
+  input: ToolInput,
   tools: Array<OpencodeTool>,
 ): Promise<string | undefined> {
   const tool = tools.find(({ name }) => name === toolName);

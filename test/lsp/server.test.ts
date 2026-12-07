@@ -116,10 +116,8 @@ describe("LspServer", () => {
   it("disposes a client that finished starting after the server was disposed", async () => {
     // Arrange
     const { starter, server } = buildFakeServer();
-    let releaseStart = () => {};
-    starter.startGate = new Promise((resolve) => {
-      releaseStart = resolve;
-    });
+    const { promise: startGate, resolve: releaseStart } = Promise.withResolvers<void>();
+    starter.startGate = startGate;
     const startup = server.start(0);
 
     // Act

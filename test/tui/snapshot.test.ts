@@ -27,7 +27,7 @@ class FakeLspManager {
 
 function buildFakeRpcApi() {
   const emittedSnapshots: Array<unknown> = [];
-  let answerSnapshot = async (): Promise<unknown> => undefined;
+  let answerSnapshot: (() => Promise<unknown>) | undefined;
   const rpcApi = {
     register: async (_rpc: unknown, handlers: { snapshot: () => Promise<unknown> }) => {
       answerSnapshot = handlers.snapshot;
@@ -37,7 +37,7 @@ function buildFakeRpcApi() {
       };
     },
   };
-  return { rpcApi: rpcApi as never, emittedSnapshots, sendSnapshotRequest: () => answerSnapshot() };
+  return { rpcApi: rpcApi as never, emittedSnapshots, sendSnapshotRequest: () => answerSnapshot?.() };
 }
 
 describe("registerSnapshot", () => {

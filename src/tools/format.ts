@@ -110,7 +110,7 @@ export function formatToolError(
     case "symbolNotFound":
       return `No symbol named ${symbol} found. Check the spelling, or pass line and character instead.`;
     case "symbolAmbiguous":
-      return `${symbol} matches ${requestResult.symbols.length} symbols. Qualify it with its container or pass line and character:\n${formatMatchingSymbols(requestResult.symbols, symbol!, projectDirectory)}`;
+      return `${symbol} matches ${requestResult.symbols.length} symbols. Qualify it with its container or pass line and character:\n${formatMatchingSymbols(requestResult.symbols, projectDirectory)}`;
     case "symbolNotAFile":
       return `${symbol} is defined in ${requestResult.uri}, which is not a file. Pass line and character instead.`;
   }
@@ -136,21 +136,19 @@ export function formatToolResult(
   return { content: sections.filter(Boolean).join("\n\n"), metadata: { result: pageResults } };
 }
 
-function formatMatchingSymbols(
-  symbols: ReadonlyArray<LspWorkspaceSymbol>,
-  symbol: string,
-  projectDirectory: string,
-): string {
+function formatMatchingSymbols(symbols: ReadonlyArray<LspWorkspaceSymbol>, projectDirectory: string): string {
   const lines = symbols.slice(0, MAX_LISTED_MATCHING_SYMBOLS).map((matchingSymbol) => {
-    const position = LspSymbolQuery.getSymbolRange(matchingSymbol)!.start;
+    const range = LspSymbolQuery.getSymbolRange(matchingSymbol);
+    const positionNote = range ? `:${range.start.line + 1}:${range.start.character + 1}` : "";
     const containerNote = matchingSymbol.containerName ? ` (in ${matchingSymbol.containerName})` : "";
     const symbolPath = formatSymbolPath(matchingSymbol.location.uri, projectDirectory);
-    return `- ${matchingSymbol.name}${containerNote} at ${symbolPath}:${position.line + 1}:${position.character + 1}`;
+    return `- ${matchingSymbol.name}${containerNote} at ${symbolPath}${positionNote}`;
   });
 
   const hiddenSymbolCount = symbols.length - MAX_LISTED_MATCHING_SYMBOLS;
   if (hiddenSymbolCount > 0) {
-    const { name } = LspSymbolQuery.parse(symbol);
+    // Every matching symbol carries the queried name.
+    const { name } = symbols[0];
     lines.push(
       `... and ${hiddenSymbolCount} more. Call ${WORKSPACE_SYMBOLS_TOOL_NAME} with query "${name}" to page through all of them.`,
     );

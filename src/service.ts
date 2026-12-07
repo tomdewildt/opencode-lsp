@@ -241,9 +241,14 @@ export class OpencodeLspService {
       return { status: "symbolNotAFile", uri };
     }
 
+    const range = LspSymbolQuery.getSymbolRange(match);
+    if (!range) {
+      return { status: "symbolNotFound" };
+    }
+
     const file = fileURLToPath(uri);
     const { text } = await this.#documents.readDocument(file);
-    const position = query.findSymbolNamePosition(text, LspSymbolQuery.getSymbolRange(match)!);
+    const position = query.findSymbolNamePosition(text, range);
     const symbolServer = symbolServers[symbolsPerServer.findIndex((symbols) => symbols.includes(match))];
 
     return { status: "found", file, position, symbolServer };

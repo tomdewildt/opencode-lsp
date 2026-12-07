@@ -42,7 +42,7 @@ describe("LspClient", () => {
 
   it("rejects the start and disposes the connection when the server exits during initialize", async () => {
     // Arrange
-    const connection = new FakeLspConnection({ initialize: () => new Promise(() => undefined) });
+    const connection = new FakeLspConnection({ initialize: () => new Promise(() => {}) });
     connection.sendExit(1);
 
     // Act

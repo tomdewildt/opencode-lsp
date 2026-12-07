@@ -45,7 +45,9 @@ export class LspProcessConnection implements LspConnection {
 
   private constructor(subprocess: ChildProcessWithoutNullStreams) {
     this.#subprocess = subprocess;
-    this.exited = new Promise((resolve) => subprocess.once("exit", (code) => resolve({ code })));
+    this.exited = new Promise((resolve) => {
+      subprocess.once("exit", (code) => resolve({ code }));
+    });
 
     this.#connection = createMessageConnection(
       new StreamMessageReader(subprocess.stdout),

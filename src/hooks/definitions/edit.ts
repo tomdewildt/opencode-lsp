@@ -1,8 +1,8 @@
 import type { Plugin } from "@opencode/plugin";
 import path from "node:path";
 import type { Diagnostic, DiagnosticSeverity } from "vscode-languageserver-protocol";
-import type { LspManager } from "../../lsp/manager.ts";
-import type { Options } from "../../options.ts";
+import type { LegacyLspManager as LspManager } from "../../lsp/legacy.ts";
+import type { OpencodeLspOptions as Options } from "../../options.ts";
 import { buildToolResultContent, getFilesEditedByToolCall } from "../adapter.ts";
 import { formatDiagnosticsReport, formatDiagnosticsSignature, type FileDiagnostics } from "../format.ts";
 

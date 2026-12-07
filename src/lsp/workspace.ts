@@ -1,62 +1,67 @@
-import { access, readdir } from "node:fs/promises";
+import { access, readdir, readFile } from "node:fs/promises";
 import path from "node:path";
 
-export async function hasMarkerFile(directory: string, marker: string): Promise<boolean> {
-  if (!marker.includes("*")) {
-    return access(path.join(directory, marker)).then(
+export class LspWorkspaceFinder {
+  readonly directory: string;
+
+  constructor(directory: string) {
+    this.directory = directory;
+  }
+
+  findMarkerDirectoryForFile(file: string, markers: readonly string[]): Promise<string | undefined> {
+    return this.findMatchingDirectory(path.dirname(file), async (directory) => {
+      const results = await Promise.all(markers.map((marker) => this.hasMarkerFile(directory, marker)));
+      return results.includes(true);
+    });
+  }
+
+  async findMatchingDirectory(
+    directory: string,
+    isMatching: (directory: string) => Promise<boolean>,
+  ): Promise<string | undefined> {
+    let currentDirectory = directory;
+    while (true) {
+      if (await isMatching(currentDirectory)) {
+        return currentDirectory;
+      }
+
+      const parent = path.dirname(currentDirectory);
+      if (currentDirectory === this.directory || parent === currentDirectory) {
+        return undefined;
+      }
+      currentDirectory = parent;
+    }
+  }
+
+  async findWorkspaceDirectoryForFile(file: string, markers: readonly string[]): Promise<string> {
+    return (await this.findMarkerDirectoryForFile(file, markers)) ?? this.directory;
+  }
+
+  async hasMarkerFile(directory: string, marker: string): Promise<boolean> {
+    if (!marker.includes("*")) {
+      return this.#isFileAccessible(path.join(directory, marker));
+    }
+
+    const pattern = new Bun.Glob(marker);
+    const entries = await readdir(directory).catch(() => []);
+    return entries.some((entry) => pattern.match(entry));
+  }
+
+  async hasMarkerFileMatching(directory: string, marker: string, pattern: RegExp): Promise<boolean> {
+    const content = await readFile(path.join(directory, marker), "utf8").catch(() => "");
+    return pattern.test(content);
+  }
+
+  isFileInProjectDirectory(file: string): boolean {
+    const relativePath = path.relative(this.directory, file);
+    const isOutside = relativePath === ".." || relativePath.startsWith(`..${path.sep}`);
+    return relativePath !== "" && !isOutside && !path.isAbsolute(relativePath);
+  }
+
+  #isFileAccessible(file: string): Promise<boolean> {
+    return access(file).then(
       () => true,
       () => false,
     );
   }
-
-  const markerPattern = new Bun.Glob(marker);
-  const directoryEntries = await readdir(directory).catch(() => []);
-
-  return directoryEntries.some((entry) => markerPattern.match(entry));
-}
-
-export async function findMatchingDirectory(
-  startDirectory: string,
-  stopDirectory: string,
-  isMatchingDirectory: (directory: string) => Promise<boolean>,
-): Promise<string | undefined> {
-  let currentDirectory = startDirectory;
-  while (true) {
-    if (await isMatchingDirectory(currentDirectory)) {
-      return currentDirectory;
-    }
-
-    const parentDirectory = path.dirname(currentDirectory);
-    if (currentDirectory === stopDirectory || parentDirectory === currentDirectory) {
-      return undefined;
-    }
-    currentDirectory = parentDirectory;
-  }
-}
-
-export function findMarkerDirectory(
-  startDirectory: string,
-  stopDirectory: string,
-  markers: readonly string[],
-): Promise<string | undefined> {
-  return findMatchingDirectory(startDirectory, stopDirectory, async (directory) => {
-    const markerResults = await Promise.all(markers.map((marker) => hasMarkerFile(directory, marker)));
-    return markerResults.includes(true);
-  });
-}
-
-export function findMarkerDirectoryForFile(
-  file: string,
-  projectDirectory: string,
-  markers: readonly string[],
-): Promise<string | undefined> {
-  return findMarkerDirectory(path.dirname(file), projectDirectory, markers);
-}
-
-export async function getMarkerDirectoryForFileOrDefault(
-  file: string,
-  projectDirectory: string,
-  markers: readonly string[],
-): Promise<string> {
-  return (await findMarkerDirectoryForFile(file, projectDirectory, markers)) ?? projectDirectory;
 }

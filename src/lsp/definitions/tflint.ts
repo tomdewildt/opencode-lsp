@@ -1,16 +1,13 @@
-import { findMarkerDirectoryForFile } from "../workspace.ts";
-import { buildBinaryNotFound, buildLaunchConfig, findBinary, type ServerDefinition } from "./server.ts";
+import type { LspServerDefinition } from "../types.ts";
 
 const TFLINT_EXTENSIONS = [".tf", ".tfvars"];
 const TFLINT_WORKSPACE_FILES = [".tflint.hcl"];
 
-export const tflint: ServerDefinition = {
+export const tflint: LspServerDefinition = {
   id: "tflint",
   extensions: TFLINT_EXTENSIONS,
-  findWorkspaceDirectory: (file, projectDirectory) =>
-    findMarkerDirectoryForFile(file, projectDirectory, TFLINT_WORKSPACE_FILES),
-  async findLaunchConfig(workspaceDirectory) {
-    const binary = await findBinary("tflint", workspaceDirectory);
-    return binary ? buildLaunchConfig(binary, ["--langserver"]) : buildBinaryNotFound("tflint");
-  },
+  findWorkspaceDirectory: (file, workspaceFinder) =>
+    workspaceFinder.findMarkerDirectoryForFile(file, TFLINT_WORKSPACE_FILES),
+  findLaunchConfig: (workspaceDirectory, binaryFinder) =>
+    binaryFinder.findLaunchConfig("tflint", workspaceDirectory, ["--langserver"]),
 };

@@ -1,5 +1,5 @@
 import type { Plugin } from "@opencode/plugin";
-import type { LspManager } from "../lsp/manager.ts";
+import type { LegacyLspManager as LspManager } from "../lsp/legacy.ts";
 import { TOOL_INPUT, type ToolDefinition } from "./definitions/tool.ts";
 import { executeTool } from "./executor.ts";
 

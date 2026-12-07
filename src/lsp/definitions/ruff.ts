@@ -1,28 +1,22 @@
-import { readFile } from "node:fs/promises";
 import path from "node:path";
-import { findMatchingDirectory, hasMarkerFile } from "../workspace.ts";
-import { buildBinaryNotFound, buildLaunchConfig, findBinary, type ServerDefinition } from "./server.ts";
+
+import type { LspServerDefinition } from "../types.ts";
 
 const RUFF_EXTENSIONS = [".py", ".pyi"];
 const RUFF_WORKSPACE_FILES = ["ruff.toml", ".ruff.toml"];
+const RUFF_PYPROJECT_SECTION = /^\[tool\.ruff[\].]/m;
 
-async function isRuffWorkspaceDirectory(directory: string): Promise<boolean> {
-  const markerResults = await Promise.all(RUFF_WORKSPACE_FILES.map((marker) => hasMarkerFile(directory, marker)));
-  if (markerResults.includes(true)) {
-    return true;
-  }
-
-  const pyproject = await readFile(path.join(directory, "pyproject.toml"), "utf8").catch(() => "");
-  return /^\[tool\.ruff[\].]/m.test(pyproject);
-}
-
-export const ruff: ServerDefinition = {
+export const ruff: LspServerDefinition = {
   id: "ruff",
   extensions: RUFF_EXTENSIONS,
-  findWorkspaceDirectory: (file, projectDirectory) =>
-    findMatchingDirectory(path.dirname(file), projectDirectory, isRuffWorkspaceDirectory),
-  async findLaunchConfig(workspaceDirectory) {
-    const binary = await findBinary("ruff", workspaceDirectory);
-    return binary ? buildLaunchConfig(binary, ["server"]) : buildBinaryNotFound("ruff");
-  },
+  findWorkspaceDirectory: (file, workspaceFinder) =>
+    workspaceFinder.findMatchingDirectory(path.dirname(file), async (directory) => {
+      const markerResults = await Promise.all([
+        ...RUFF_WORKSPACE_FILES.map((marker) => workspaceFinder.hasMarkerFile(directory, marker)),
+        workspaceFinder.hasMarkerFileMatching(directory, "pyproject.toml", RUFF_PYPROJECT_SECTION),
+      ]);
+      return markerResults.includes(true);
+    }),
+  findLaunchConfig: (workspaceDirectory, binaryFinder) =>
+    binaryFinder.findLaunchConfig("ruff", workspaceDirectory, ["server"]),
 };

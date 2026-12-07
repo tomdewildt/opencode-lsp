@@ -1,5 +1,5 @@
 import type { Diagnostic } from "vscode-languageserver-protocol";
-import type { LspManager } from "../../src/lsp/manager.ts";
+import type { LegacyLspManager as LspManager } from "../../src/lsp/legacy.ts";
 
 export class FakeLspManager implements Pick<
   LspManager,

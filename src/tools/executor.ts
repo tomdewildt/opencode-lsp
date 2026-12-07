@@ -3,8 +3,8 @@ import { readFile } from "node:fs/promises";
 import path from "node:path";
 import { fileURLToPath, pathToFileURL } from "node:url";
 import { type Position, type ServerCapabilities, WorkspaceSymbolRequest } from "vscode-languageserver-protocol";
-import type { LspClient } from "../lsp/client.ts";
-import type { LspManager, ServerFailure } from "../lsp/manager.ts";
+import type { LegacyLspClient as LspClient } from "../lsp/legacy.ts";
+import type { LegacyLspManager as LspManager, ServerFailure } from "../lsp/legacy.ts";
 import type { OpencodeTool } from "./builder.ts";
 import type { ToolDefinition } from "./definitions/tool.ts";
 import {

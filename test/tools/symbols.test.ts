@@ -5,7 +5,7 @@ import {
   findSymbolNamePosition,
   parseQualifiedSymbolName,
 } from "../../src/tools/symbols.ts";
-import { buildFakeWorkspaceSymbolResult } from "../fixtures/symbols.ts";
+import { buildFakeWorkspaceSymbol as buildFakeWorkspaceSymbolResult } from "../fixtures/symbols.ts";
 
 describe("parseQualifiedSymbolName", () => {
   it.each([

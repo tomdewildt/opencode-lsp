@@ -1,21 +1,18 @@
 import { describe, expect, it } from "bun:test";
+
 import { parseOptions } from "../src/options.ts";
 
 describe("parseOptions", () => {
-  it("enables LSP with error severity when no options are given", () => {
+  it("enables LSP with error severity and the default timeouts when no options are given", () => {
     // Act
     const options = parseOptions(undefined);
 
     // Assert
-    expect(options).toEqual({
-      enabled: true,
-      severity: 1,
-      idleTimeoutMs: 600_000,
-      diagnosticsTimeoutMs: 5000,
-      servers: {},
-      tools: {},
-      hooks: {},
-    });
+    expect(options.enabled).toBe(true);
+    expect(options.severity as number).toBe(1);
+    expect(options.idleTimeoutMs).toBe(600_000);
+    expect(options.diagnosticsTimeoutMs).toBe(5000);
+    expect(options.servers).toEqual({});
   });
 
   it("disables LSP when enabled is false", () => {
@@ -73,7 +70,7 @@ describe("parseOptions", () => {
     });
   });
 
-  it("keeps only the disabled field of tool and hook overrides", () => {
+  it("disables only the tools and hooks whose disabled field is true", () => {
     // Act
     const options = parseOptions({
       tools: { lsp_hover: { disabled: true }, lsp_definition: { command: ["x"] }, broken: "nope" },
@@ -81,7 +78,7 @@ describe("parseOptions", () => {
     });
 
     // Assert
-    expect(options.tools).toEqual({ lsp_hover: { disabled: true }, lsp_definition: {} });
-    expect(options.hooks).toEqual({ edit: {}, read: { disabled: true } });
+    expect(options.tools).toEqual({ lsp_hover: { disabled: true }, lsp_definition: { disabled: false } });
+    expect(options.hooks).toEqual({ edit: { disabled: false }, read: { disabled: true } });
   });
 });

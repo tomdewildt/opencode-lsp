@@ -1,6 +1,6 @@
 import type { Plugin } from "@opencode/plugin";
 import path from "node:path";
-import type { LspManager } from "../../lsp/manager.ts";
+import type { LegacyLspManager as LspManager } from "../../lsp/legacy.ts";
 import { getToolField } from "../adapter.ts";
 
 export function registerReadHook(toolApi: Plugin.Context["tool"], manager: LspManager, projectDirectory: string) {

@@ -4,7 +4,7 @@ import {
   type ServerCapabilities,
   type TextDocumentPositionParams,
 } from "vscode-languageserver-protocol";
-import type { LspClient } from "../../lsp/client.ts";
+import type { LegacyLspClient as LspClient } from "../../lsp/legacy.ts";
 import type { OpencodeTool } from "../builder.ts";
 
 export type ToolRequestTarget = TextDocumentPositionParams & { query: string };

@@ -2,7 +2,7 @@ import { mkdir, mkdtemp, realpath, writeFile } from "node:fs/promises";
 import { tmpdir } from "node:os";
 import path from "node:path";
 
-export async function createFakeProject(contentByPath: Record<string, string>): Promise<string> {
+export async function writeFakeProject(contentByPath: Record<string, string>): Promise<string> {
   const projectDirectory = await realpath(await mkdtemp(path.join(tmpdir(), "opencode-lsp-project-")));
 
   for (const [relativePath, content] of Object.entries(contentByPath)) {

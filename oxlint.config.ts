@@ -26,11 +26,6 @@ export default defineConfig({
       rules: { "react/no-unknown-property": "off" },
     },
     {
-      // Solid's JSX element type refers to DOM types, which this project doesn't load, so JSX values are untyped.
-      files: ["**/*.tsx"],
-      rules: { "typescript/no-unsafe-return": "off" },
-    },
-    {
       // Bun types `expect(...).rejects` matchers as returning void, but they return a promise that must be awaited.
       files: ["**/*.test.ts"],
       rules: { "typescript/await-thenable": "off" },

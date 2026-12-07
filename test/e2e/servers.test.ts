@@ -133,10 +133,10 @@ const TEST_TIMEOUT_MS = 120_000;
 
 afterAll(disposePlugins);
 
-describe("language servers", async () => {
-  for (const { testCase, projectDirectory, file, unavailableReason } of await Promise.all(
-    TEST_CASES.map(writeFakeProject),
-  )) {
+const FAKE_PROJECTS = await Promise.all(TEST_CASES.map(writeFakeProject));
+
+describe("language servers", () => {
+  for (const { testCase, projectDirectory, file, unavailableReason } of FAKE_PROJECTS) {
     const skippedNote = unavailableReason ? ` (skipped: ${unavailableReason})` : "";
 
     it.skipIf(unavailableReason !== undefined)(

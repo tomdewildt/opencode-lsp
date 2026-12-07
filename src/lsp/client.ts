@@ -70,10 +70,10 @@ const CLIENT_CAPABILITIES: ClientCapabilities = {
 
 const SERVER_INITIALIZE_TIMEOUT_MS = 45_000;
 const SERVER_REQUEST_TIMEOUT_MS = 15_000;
-const SERVER_REQUEST_RETRYABLE_ERROR_CODES: ReadonlyArray<number> = [
+const SERVER_REQUEST_RETRYABLE_ERROR_CODES: ReadonlySet<number> = new Set([
   LSPErrorCodes.ContentModified,
   LSPErrorCodes.ServerCancelled,
-];
+]);
 const SERVER_REQUEST_MAX_RETRIES = 3;
 const SERVER_SHUTDOWN_TIMEOUT_MS = 1000;
 
@@ -208,7 +208,7 @@ export class LspClient {
       } catch (error) {
         cancellation.cancel();
 
-        const isRetryable = error instanceof ResponseError && SERVER_REQUEST_RETRYABLE_ERROR_CODES.includes(error.code);
+        const isRetryable = error instanceof ResponseError && SERVER_REQUEST_RETRYABLE_ERROR_CODES.has(error.code);
         if (!isRetryable || attempt >= SERVER_REQUEST_MAX_RETRIES) {
           throw error;
         }

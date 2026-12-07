@@ -10,7 +10,7 @@ export const WORKSPACE_SYMBOLS_TOOL_NAME = "lsp_workspace_symbols";
 
 // Servers also return fields, properties, parameters and the like. These kinds are listed first, so the first page
 // holds the declarations a query is usually after.
-const PREFERRED_WORKSPACE_SYMBOL_KINDS: ReadonlyArray<SymbolKind> = [
+const PREFERRED_WORKSPACE_SYMBOL_KINDS: ReadonlySet<SymbolKind> = new Set([
   SymbolKind.Class,
   SymbolKind.Method,
   SymbolKind.Enum,
@@ -19,7 +19,7 @@ const PREFERRED_WORKSPACE_SYMBOL_KINDS: ReadonlyArray<SymbolKind> = [
   SymbolKind.Variable,
   SymbolKind.Constant,
   SymbolKind.Struct,
-];
+]);
 
 const WORKSPACE_SYMBOLS_INPUT = {
   type: "object",
@@ -55,8 +55,8 @@ export const workspaceSymbols: ToolDefinition = {
     const result = await service.sendFileRequest(file, "workspaceSymbolProvider", async (_textDocument, sender) => {
       const symbols: Array<LspWorkspaceSymbol> =
         (await sender.sendRequest(WorkspaceSymbolRequest.type, { query: input.query ?? "" })) ?? [];
-      const preferredSymbols = symbols.filter((symbol) => PREFERRED_WORKSPACE_SYMBOL_KINDS.includes(symbol.kind));
-      const otherSymbols = symbols.filter((symbol) => !PREFERRED_WORKSPACE_SYMBOL_KINDS.includes(symbol.kind));
+      const preferredSymbols = symbols.filter((symbol) => PREFERRED_WORKSPACE_SYMBOL_KINDS.has(symbol.kind));
+      const otherSymbols = symbols.filter((symbol) => !PREFERRED_WORKSPACE_SYMBOL_KINDS.has(symbol.kind));
 
       return [...preferredSymbols, ...otherSymbols];
     });

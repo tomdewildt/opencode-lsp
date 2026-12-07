@@ -57,8 +57,10 @@ export function formatDiagnosticsPage(
 
   const sections: Array<string> = [];
   if (pageDiagnostics.length > 0) {
-    sections.push(formatDiagnosticsBlock(diagnosedFile.file, pageDiagnostics));
-    sections.push(formatPageNote(page, pageDiagnostics.length, reportedDiagnostics.length, noun));
+    sections.push(
+      formatDiagnosticsBlock(diagnosedFile.file, pageDiagnostics),
+      formatPageNote(page, pageDiagnostics.length, reportedDiagnostics.length, noun),
+    );
   } else if (reportedDiagnostics.length > 0) {
     sections.push(`No LSP ${noun} at offset ${page.offset}; ${label} has ${reportedDiagnostics.length}.`);
   } else {

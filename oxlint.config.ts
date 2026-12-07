@@ -27,6 +27,5 @@ export default defineConfig({
     "unicorn/consistent-function-scoping": "off",
     "unicorn/no-useless-promise-resolve-reject": "off",
     "unicorn/prefer-set-has": "off",
-    "unicorn/prefer-single-call": "off",
   },
 });

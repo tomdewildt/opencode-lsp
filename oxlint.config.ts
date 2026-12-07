@@ -16,6 +16,7 @@ export default defineConfig({
     "quality/no-unknown-returns": "off",
     // LSP settings, plugin options and raw tool input are free-form JSON, so their values have no fixed shape.
     "quality/no-unsafe-dictionary-type": "off",
+    // JSON from LSP servers, the opencode rpc and tool input is cast after its shape is checked; test fakes are partial.
     "typescript/no-unsafe-type-assertion": "off",
   },
   overrides: [

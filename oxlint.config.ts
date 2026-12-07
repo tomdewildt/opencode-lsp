@@ -12,6 +12,7 @@ export default defineConfig({
     // Lookup tables and option maps are keyed by runtime strings, such as extensions, tool names and option keys.
     "quality/no-known-value-widening": "off",
     "quality/no-unknown-returns": "off",
+    // LSP settings, plugin options and raw tool input are free-form JSON, so their values have no fixed shape.
     "quality/no-unsafe-dictionary-type": "off",
     "typescript/no-unsafe-type-assertion": "off",
   },

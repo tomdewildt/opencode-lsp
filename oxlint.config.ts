@@ -6,13 +6,13 @@ export default defineConfig({
   env: cloudflare.env,
   ignorePatterns: [...cloudflare.ignorePatterns, ".e2e/**", "dist/**", "test/e2e/fixtures/files/**"],
   rules: {
-    // filter().map() reads better than the single flatMap or reduce pass this rule asks for.
+    // Filter then map reads better than one flatMap.
     "quality/no-array-filter-map": "off",
-    // Lookup tables and option maps are keyed by runtime strings, such as extensions, tool names and option keys.
+    // Lookup tables are keyed by runtime strings.
     "quality/no-known-value-widening": "off",
-    // Request handlers and results carry JSON whose shape depends on the LSP method or opencode tool.
+    // Request results are JSON shaped by the LSP method.
     "quality/no-unknown-returns": "off",
-    // LSP settings, plugin options and raw tool input are free-form JSON, so their values have no fixed shape.
+    // Settings and options are free-form JSON.
     "quality/no-unsafe-dictionary-type": "off",
   },
   overrides: [

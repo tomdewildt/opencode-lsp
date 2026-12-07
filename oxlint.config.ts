@@ -12,7 +12,6 @@ export default defineConfig({
     "quality/no-object-parameters": "off",
     "quality/no-unknown-returns": "off",
     "quality/no-unsafe-dictionary-type": "off",
-    "react/no-unknown-property": "off",
     "typescript/await-thenable": "off",
     "typescript/no-misused-promises": "off",
     "typescript/no-non-null-assertion": "off",
@@ -23,6 +22,11 @@ export default defineConfig({
     "typescript/no-unsafe-type-assertion": "off",
   },
   overrides: [
+    {
+      // The sidebar's JSX renders opentui elements, so the DOM property list doesn't apply.
+      files: ["**/*.tsx"],
+      rules: { "react/no-unknown-property": "off" },
+    },
     {
       // Command line scripts report their progress on the console.
       files: ["test/e2e/scripts/**"],

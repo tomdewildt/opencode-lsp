@@ -30,8 +30,8 @@
   },
   "scripts": {
     "build": "bun run build.ts",
-    "lint": "oxlint --ignore-pattern='test/e2e/fixtures/files/**' build.ts src/ test/",
-    "format": "oxfmt --check build.ts oxfmt.config.ts src/ test/",
+    "lint": "oxlint --disable-nested-config .",
+    "format": "oxfmt --check build.ts oxfmt.config.ts oxlint.config.ts src/ test/",
     "types": "tsc --noEmit",
     "test": "bun run test:unit && bun run test:e2e",
     "test:unit": "bun --config=bunfig.unit.toml test",
@@ -44,13 +44,15 @@
     "vscode-languageserver-textdocument": "1.0.16"
   },
   "devDependencies": {
+    "@cloudflare/oxlint-config": "^0.2.0",
     "@opencode/plugin": "^2.0.29",
     "@opentui/core": "^0.6.2",
     "@opentui/solid": "^0.6.2",
     "@types/bun": "^1.4.3",
     "oxfmt": "^0.73.0",
-    "oxlint": "^1.88.0",
+    "oxlint": "^1.94.0",
     "solid-js": "^1.9.17",
+    "tsrs": "^7.1.0-beta.tsrs3",
     "typescript": "^7.0.2"
   },
   "peerDependencies": {

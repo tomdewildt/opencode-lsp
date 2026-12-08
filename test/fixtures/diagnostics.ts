@@ -49,7 +49,7 @@ export function findSettledDiagnostics(trace: readonly FakeTraceEvent[], request
   return undefined;
 }
 
-// rust-analyzer 1.97.1, cold start (REDESIGN 10.1). `gap` is the time between the cancelled and the real flycheck;
+// rust-analyzer 1.97.1, cold start. `gap` is the time between the cancelled and the real flycheck;
 // the recorded run had 122 ms, and everything after it moves along with a longer gap.
 export function buildFakeColdTrace(gap = 122): FakeTraceEvent[] {
   const shift = gap - 122;

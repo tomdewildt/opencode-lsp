@@ -86,17 +86,18 @@ Options go in the plugin entry.
 
 ### Tools
 
-| Tool                    | Input                       | Description                                                                  |
-| ----------------------- | --------------------------- | ---------------------------------------------------------------------------- |
-| `lsp_definition`        | `path`, `line`, `character` | Where the symbol is defined.                                                 |
-| `lsp_references`        | `path`, `line`, `character` | All references to the symbol, including its declaration.                     |
-| `lsp_hover`             | `path`, `line`, `character` | Documentation and type info for the symbol.                                  |
-| `lsp_implementation`    | `path`, `line`, `character` | Implementations of an interface or abstract method.                          |
-| `lsp_document_symbols`  | `path`                      | All symbols in the file.                                                     |
-| `lsp_workspace_symbols` | `path`, `query`             | Project-wide symbols matching the query. `path` selects the language server. |
-| `lsp_call_hierarchy`    | `path`, `line`, `character` | Call hierarchy item for the function.                                        |
-| `lsp_incoming_calls`    | `path`, `line`, `character` | Functions that call the function.                                            |
-| `lsp_outgoing_calls`    | `path`, `line`, `character` | Functions called by the function.                                            |
+| Tool                    | Input                              | Description                                                                                                                            |
+| ----------------------- | ---------------------------------- | -------------------------------------------------------------------------------------------------------------------------------------- |
+| `lsp_definition`        | `path`, `line`, `character`        | Where the symbol is defined.                                                                                                           |
+| `lsp_references`        | `path`, `line`, `character`        | All references to the symbol, including its declaration.                                                                               |
+| `lsp_hover`             | `path`, `line`, `character`        | Documentation and type info for the symbol.                                                                                            |
+| `lsp_implementation`    | `path`, `line`, `character`        | Implementations of an interface or abstract method.                                                                                    |
+| `lsp_document_symbols`  | `path`                             | All symbols in the file.                                                                                                               |
+| `lsp_workspace_symbols` | `path`, `query`, `offset`, `limit` | Project-wide symbols matching the query, 10 per page by default. `path` selects the language server.                                   |
+| `lsp_call_hierarchy`    | `path`, `line`, `character`        | Call hierarchy item for the function.                                                                                                  |
+| `lsp_incoming_calls`    | `path`, `line`, `character`        | Functions that call the function.                                                                                                      |
+| `lsp_outgoing_calls`    | `path`, `line`, `character`        | Functions called by the function.                                                                                                      |
+| `lsp_diagnostics`       | `path`, `offset`, `limit`          | The file's diagnostics at the configured severity, 50 per page by default. The edit report points here when it leaves diagnostics out. |
 
 ### Servers
 

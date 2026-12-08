@@ -1,6 +1,3 @@
-import type { Diagnostic } from "vscode-languageserver-protocol";
-
-import type { LegacyLspManager } from "../../src/lsp/legacy.ts";
 import { LspManager } from "../../src/lsp/manager.ts";
 import { LspServerRegistry } from "../../src/lsp/registry.ts";
 import { LspWorkspaceFinder } from "../../src/lsp/workspace.ts";
@@ -10,27 +7,6 @@ import { writeFakeProject } from "./project.ts";
 import { buildFakeServerDefinition } from "./server.ts";
 
 const FAKE_MANAGERS: LspManager[] = [];
-
-export class FakeLspManager implements Pick<
-  LegacyLspManager,
-  "getDiagnostics" | "getDiagnosticsForFile" | "syncFileToServers"
-> {
-  diagnosticsByFile = new Map<string, Diagnostic[]>();
-  diagnosticsAfterSync = new Map<string, Diagnostic[]>();
-
-  getDiagnostics() {
-    return new Map(this.diagnosticsByFile);
-  }
-
-  getDiagnosticsForFile(file: string) {
-    return this.diagnosticsByFile.get(file) ?? [];
-  }
-
-  async syncFileToServers(): ReturnType<LegacyLspManager["syncFileToServers"]> {
-    this.diagnosticsByFile = new Map(this.diagnosticsAfterSync);
-    return { clients: [], unavailableServers: [], failures: [] };
-  }
-}
 
 // Each package with a package.json is its own workspace.
 export async function buildFakeManager(serverIDs: string[] = ["alpha"]) {

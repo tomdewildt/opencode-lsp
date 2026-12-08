@@ -40,27 +40,19 @@ describe("LspManager", () => {
     ).toEqual(["packages/api", "packages/web"]);
   });
 
-  it("starts no server for a file outside the project", async () => {
+  it.each([
+    ["outside the project", "../elsewhere/main.ts"],
+    ["no definition handles", "README.md"],
+  ] as const)("starts no server for a file %s", async (_case, file) => {
     // Arrange
-    const { manager, starter } = await buildFakeManager();
+    const { manager, starter, projectDirectory } = await buildFakeManager();
 
     // Act
-    const servers = await manager.startServersForFile("/elsewhere/main.ts");
+    const servers = await manager.startServersForFile(path.resolve(projectDirectory, file));
 
     // Assert
     expect(servers).toEqual([]);
     expect(starter.startedServerIDs).toEqual([]);
-  });
-
-  it("starts no server for a file no definition handles", async () => {
-    // Arrange
-    const { manager, projectDirectory } = await buildFakeManager();
-
-    // Act
-    const servers = await manager.startServersForFile(path.join(projectDirectory, "README.md"));
-
-    // Assert
-    expect(servers).toEqual([]);
   });
 
   it("sorts the server statuses by server and workspace", async () => {

@@ -14,11 +14,11 @@ import { LspWorkspaceFinder } from "./lsp/workspace.ts";
 import { parseOptions } from "./options.ts";
 import { OpencodeLspService } from "./service.ts";
 import { DEFAULT_TOOL_DEFINITIONS, registerTools } from "./tools/registry.ts";
-import { PLUGIN_ID } from "./tui/rpc.ts";
+import { OPENCODE_LSP_PLUGIN_ID } from "./tui/rpc.ts";
 import { registerSnapshot } from "./tui/snapshot.ts";
 
 export default Plugin.define({
-  id: PLUGIN_ID,
+  id: OPENCODE_LSP_PLUGIN_ID,
   async setup(ctx) {
     const options = parseOptions(ctx.options);
     const projectDirectory = ctx.location.directory;

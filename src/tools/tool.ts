@@ -9,7 +9,7 @@ import type { OpencodeLspOptions } from "../options.ts";
 import type { OpencodeLspService, PositionRequestInput } from "../service.ts";
 import type { OpencodeTool, OpencodeToolResult } from "../types.ts";
 
-export const DIAGNOSTICS_TOOL_NAME = "lsp_diagnostics";
+// Here and not in its tool file: format.ts names it, and that tool file imports format.ts.
 export const WORKSPACE_SYMBOLS_TOOL_NAME = "lsp_workspace_symbols";
 
 export const POSITION_INPUT = {

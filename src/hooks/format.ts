@@ -4,6 +4,7 @@ import type { Diagnostic, DiagnosticSeverity } from "vscode-languageserver-proto
 
 import type { OpencodeLspOptions } from "../options.ts";
 import type { DiagnosedFile, DiagnosticsReport, RelatedFile } from "../service.ts";
+import { DIAGNOSTICS_TOOL_NAME } from "../tools/definitions/diagnostics.ts";
 import {
   formatDiagnostic,
   formatDiagnosticsBlock,
@@ -11,7 +12,6 @@ import {
   formatSeverityNoun,
   getReportedDiagnostics,
 } from "../tools/format.ts";
-import { DIAGNOSTICS_TOOL_NAME } from "../tools/tool.ts";
 
 const MAX_REPORTED_DIAGNOSTICS_PER_FILE = 20;
 const MAX_REPORTED_RELATED_FILES = 5;

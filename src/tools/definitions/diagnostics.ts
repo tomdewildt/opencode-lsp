@@ -1,7 +1,9 @@
 import { formatDiagnosticsPage, formatNoServerMessage } from "../format.ts";
-import { DIAGNOSTICS_TOOL_NAME, type ToolDefinition } from "../tool.ts";
+import type { ToolDefinition } from "../tool.ts";
 
 const DEFAULT_DIAGNOSTICS_LIMIT = 50;
+
+export const DIAGNOSTICS_TOOL_NAME = "lsp_diagnostics";
 
 const DIAGNOSTICS_INPUT = {
   type: "object",

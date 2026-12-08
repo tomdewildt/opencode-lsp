@@ -24,7 +24,7 @@ const DIAGNOSTICS_TIMEOUT_MS = 30_000;
 const PLUGIN_CLEANUPS: Array<() => Promise<void> | void> = [];
 
 // Only the test case's server runs, so another server's diagnostics or failures can't decide the outcome.
-function buildPluginOptions({ serverID, pluginOptions }: TestCase): object {
+function buildPluginOptions({ serverID, pluginOptions }: TestCase) {
   const testServerOverrides = pluginOptions?.servers ?? {};
   const otherServerOverrides = Object.fromEntries(
     DEFAULT_SERVER_DEFINITIONS.filter(({ id }) => id !== serverID).map(({ id }) => [id, { disabled: true }]),

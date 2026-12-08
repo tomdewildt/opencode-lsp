@@ -1,4 +1,4 @@
-import { isRecord } from "../options.ts";
+import { isJsonObject } from "../json.ts";
 import type { OpencodeLspOptions } from "../options.ts";
 import type { OpencodeLspService } from "../service.ts";
 import type { OpencodeToolEvent } from "../types.ts";
@@ -18,5 +18,5 @@ export interface HookDefinition {
 
 // oxlint-disable-next-line quality/no-unknown-returns
 export function getToolField(toolData: unknown, key: string): unknown {
-  return isRecord(toolData) ? toolData[key] : undefined;
+  return isJsonObject(toolData) ? toolData[key] : undefined;
 }

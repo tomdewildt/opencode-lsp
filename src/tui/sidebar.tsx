@@ -1,6 +1,7 @@
 import type { Plugin } from "@opencode/plugin/tui";
 import { Show } from "solid-js";
 
+import { isJsonObject } from "../json.ts";
 import type { LspServerState } from "../lsp/types.ts";
 import type { OpencodeTheme } from "../types.ts";
 import { EMPTY_OPENCODE_LSP_PLUGIN_SNAPSHOT, OpencodeLspRpc } from "./rpc.ts";
@@ -125,10 +126,8 @@ function renderServerRow(server: OpencodeLspPluginServerSnapshot, nameWidth: num
 }
 
 function isOpencodeLspPluginSnapshot(value: unknown): value is OpencodeLspPluginSnapshot {
-  if (typeof value !== "object" || value === null || !("isEnabled" in value) || !("servers" in value)) {
-    return false;
-  }
   return (
+    isJsonObject(value) &&
     typeof value.isEnabled === "boolean" &&
     Array.isArray(value.servers) &&
     value.servers.every(isOpencodeLspPluginServerSnapshot)
@@ -136,13 +135,8 @@ function isOpencodeLspPluginSnapshot(value: unknown): value is OpencodeLspPlugin
 }
 
 function isOpencodeLspPluginServerSnapshot(value: unknown): value is OpencodeLspPluginServerSnapshot {
-  if (typeof value !== "object" || value === null) {
-    return false;
-  }
-  if (!("serverID" in value) || !("workspaceDirectory" in value) || !("state" in value)) {
-    return false;
-  }
   return (
+    isJsonObject(value) &&
     typeof value.serverID === "string" &&
     typeof value.workspaceDirectory === "string" &&
     typeof value.state === "string" &&

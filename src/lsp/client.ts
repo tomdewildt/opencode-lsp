@@ -47,6 +47,7 @@ import {
 } from "vscode-languageserver-protocol";
 import { TextDocument } from "vscode-languageserver-textdocument";
 
+import { isJsonObject } from "../json.ts";
 import type { LspConnection } from "./connection.ts";
 import type { LspSettleRequest } from "./diagnostics.ts";
 import { DEFAULT_PULL_IDENTIFIER, LspDiagnostics, LspServerActivity } from "./diagnostics.ts";
@@ -295,7 +296,7 @@ export class LspClient {
     }
 
     const value = section.split(".").reduce<unknown>((current, key) => {
-      return isRecord(current) ? current[key] : undefined;
+      return isJsonObject(current) ? current[key] : undefined;
     }, configuration);
 
     return value ?? {};
@@ -561,8 +562,4 @@ export class LspClient {
       clearTimeout(timer);
     }
   }
-}
-
-function isRecord(value: unknown): value is Record<string, unknown> {
-  return typeof value === "object" && value !== null && !Array.isArray(value);
 }

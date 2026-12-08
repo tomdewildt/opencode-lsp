@@ -1,6 +1,6 @@
 import path from "node:path";
 
-import { isRecord } from "../options.ts";
+import { isJsonObject } from "../json.ts";
 import type { OpencodeLspOptions } from "../options.ts";
 import type { OpencodeLspService } from "../service.ts";
 import type {
@@ -84,7 +84,7 @@ function buildTool(
 }
 
 function parseToolInput(input: unknown): ToolInput {
-  const fields = isRecord(input) ? input : {};
+  const fields = isJsonObject(input) ? input : {};
   const path = fields.path;
   if (typeof path !== "string") {
     throw new Error("`path` must be a string.");

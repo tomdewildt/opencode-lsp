@@ -1,6 +1,8 @@
 // oxlint-disable quality/no-unsafe-dictionary-type
 import { DiagnosticSeverity } from "vscode-languageserver-protocol";
 
+import { isJsonObject } from "./json.ts";
+
 const DEFAULT_IDLE_TIMEOUT_MS = 600_000;
 const DEFAULT_DIAGNOSTICS_TIMEOUT_MS = 5000;
 const SEVERITY_BY_NAME: ReadonlyMap<string, DiagnosticSeverity> = new Map([
@@ -37,7 +39,7 @@ export interface OpencodeLspOptions {
 }
 
 export function parseOptions(raw: unknown): OpencodeLspOptions {
-  const options = isRecord(raw) ? raw : {};
+  const options = isJsonObject(raw) ? raw : {};
 
   return {
     enabled: options.enabled !== false,
@@ -50,26 +52,22 @@ export function parseOptions(raw: unknown): OpencodeLspOptions {
   };
 }
 
-export function isRecord(value: unknown): value is Record<string, unknown> {
-  return typeof value === "object" && value !== null && !Array.isArray(value);
-}
-
 function isStringArray(value: unknown): value is Array<string> {
   return Array.isArray(value) && value.every((item) => typeof item === "string");
 }
 
 function isStringRecord(value: unknown): value is Record<string, string> {
-  return isRecord(value) && Object.values(value).every((item) => typeof item === "string");
+  return isJsonObject(value) && Object.values(value).every((item) => typeof item === "string");
 }
 
 function parseDisabledOverrides(value: unknown): Record<string, OpencodeLspHookOverride | OpencodeLspToolOverride> {
   const overrides: Record<string, OpencodeLspHookOverride | OpencodeLspToolOverride> = {};
-  if (!isRecord(value)) {
+  if (!isJsonObject(value)) {
     return overrides;
   }
 
   for (const [name, entry] of Object.entries(value)) {
-    if (isRecord(entry)) {
+    if (isJsonObject(entry)) {
       overrides[name] = { disabled: entry.disabled === true };
     }
   }
@@ -97,7 +95,7 @@ function parseServerOverride(value: Record<string, unknown>): OpencodeLspServerO
   if (isStringRecord(value.env)) {
     override.env = value.env;
   }
-  if (isRecord(value.options)) {
+  if (isJsonObject(value.options)) {
     override.options = value.options;
   }
 
@@ -106,12 +104,12 @@ function parseServerOverride(value: Record<string, unknown>): OpencodeLspServerO
 
 function parseServerOverrides(value: unknown): Record<string, OpencodeLspServerOverride> {
   const overrides: Record<string, OpencodeLspServerOverride> = {};
-  if (!isRecord(value)) {
+  if (!isJsonObject(value)) {
     return overrides;
   }
 
   for (const [serverID, entry] of Object.entries(value)) {
-    if (isRecord(entry)) {
+    if (isJsonObject(entry)) {
       overrides[serverID] = parseServerOverride(entry);
     }
   }

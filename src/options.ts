@@ -61,17 +61,13 @@ function isStringRecord(value: unknown): value is Record<string, string> {
 }
 
 function parseDisabledOverrides(value: unknown): Record<string, OpencodeLspHookOverride | OpencodeLspToolOverride> {
-  const overrides: Record<string, OpencodeLspHookOverride | OpencodeLspToolOverride> = {};
-  if (!isJsonObject(value)) {
-    return overrides;
-  }
-
-  for (const [name, entry] of Object.entries(value)) {
+  const overrides = new Map<string, OpencodeLspHookOverride | OpencodeLspToolOverride>();
+  for (const [name, entry] of Object.entries(isJsonObject(value) ? value : {})) {
     if (isJsonObject(entry)) {
-      overrides[name] = { disabled: entry.disabled === true };
+      overrides.set(name, { disabled: entry.disabled === true });
     }
   }
-  return overrides;
+  return Object.fromEntries(overrides);
 }
 
 function parseNonNegativeNumber(value: unknown, fallback: number): number {
@@ -103,17 +99,13 @@ function parseServerOverride(value: Record<string, unknown>): OpencodeLspServerO
 }
 
 function parseServerOverrides(value: unknown): Record<string, OpencodeLspServerOverride> {
-  const overrides: Record<string, OpencodeLspServerOverride> = {};
-  if (!isJsonObject(value)) {
-    return overrides;
-  }
-
-  for (const [serverID, entry] of Object.entries(value)) {
+  const overrides = new Map<string, OpencodeLspServerOverride>();
+  for (const [serverID, entry] of Object.entries(isJsonObject(value) ? value : {})) {
     if (isJsonObject(entry)) {
-      overrides[serverID] = parseServerOverride(entry);
+      overrides.set(serverID, parseServerOverride(entry));
     }
   }
-  return overrides;
+  return Object.fromEntries(overrides);
 }
 
 function parseSeverity(value: unknown): DiagnosticSeverity {

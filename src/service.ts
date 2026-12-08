@@ -1,6 +1,5 @@
 import { fileURLToPath, pathToFileURL } from "node:url";
 
-import { WorkspaceSymbolRequest } from "vscode-languageserver-protocol";
 import type {
   Diagnostic,
   DocumentUri,
@@ -9,12 +8,13 @@ import type {
   TextDocumentIdentifier,
   TextDocumentPositionParams,
 } from "vscode-languageserver-protocol";
+import { WorkspaceSymbolRequest } from "vscode-languageserver-protocol";
 
 import type { LspDocumentStore } from "./lsp/documents.ts";
 import type { LspManager } from "./lsp/manager.ts";
 import type { LspServer } from "./lsp/server.ts";
-import { LspSymbolQuery } from "./lsp/symbols.ts";
 import type { LspWorkspaceSymbol } from "./lsp/symbols.ts";
+import { LspSymbolQuery } from "./lsp/symbols.ts";
 import type { LspDiagnosticsListener, LspDocument, LspRequestSender, LspServerResult } from "./lsp/types.ts";
 
 export interface DiagnoseFilesOptions {

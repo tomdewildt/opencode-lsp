@@ -2,6 +2,25 @@ import { EventEmitter, once } from "node:events";
 import path from "node:path";
 import { fileURLToPath, pathToFileURL } from "node:url";
 
+import type {
+  ClientCapabilities,
+  Diagnostic,
+  DiagnosticRegistrationOptions,
+  DidChangeWatchedFilesRegistrationOptions,
+  DocumentDiagnosticReport,
+  DocumentUri,
+  FileSystemWatcher,
+  InitializeResult,
+  ProgressToken,
+  PublishDiagnosticsParams,
+  Registration,
+  RegistrationParams,
+  RequestParam,
+  RequestType,
+  ServerCapabilities,
+  Unregistration,
+  UnregistrationParams,
+} from "vscode-languageserver-protocol";
 import {
   CancellationTokenSource,
   ConfigurationRequest,
@@ -26,30 +45,11 @@ import {
   WorkDoneProgressCreateRequest,
   WorkspaceFoldersRequest,
 } from "vscode-languageserver-protocol";
-import type {
-  ClientCapabilities,
-  Diagnostic,
-  DiagnosticRegistrationOptions,
-  DidChangeWatchedFilesRegistrationOptions,
-  DocumentDiagnosticReport,
-  DocumentUri,
-  FileSystemWatcher,
-  InitializeResult,
-  ProgressToken,
-  PublishDiagnosticsParams,
-  Registration,
-  RegistrationParams,
-  RequestParam,
-  RequestType,
-  ServerCapabilities,
-  Unregistration,
-  UnregistrationParams,
-} from "vscode-languageserver-protocol";
 import { TextDocument } from "vscode-languageserver-textdocument";
 
 import type { LspConnection } from "./connection.ts";
-import { DEFAULT_PULL_IDENTIFIER, LspDiagnostics, LspServerActivity } from "./diagnostics.ts";
 import type { LspSettleRequest } from "./diagnostics.ts";
+import { DEFAULT_PULL_IDENTIFIER, LspDiagnostics, LspServerActivity } from "./diagnostics.ts";
 import { LANGUAGE_IDS } from "./language.ts";
 import type { LspClientExit, LspDiagnosticsListener, LspDocument, LspProtocolConfig } from "./types.ts";
 

@@ -8,7 +8,7 @@ import { LspWorkspaceFinder } from "../../src/lsp/workspace.ts";
 import { parseOptions } from "../../src/options.ts";
 import { writeFakeProject } from "../fixtures/project.ts";
 import { findDefaultProtocolConfig, findDefinition, getServerIDs } from "../fixtures/registry.ts";
-import { writeFakeServerBinDirectory, FAKE_SERVER_DEFINITIONS } from "../fixtures/server.ts";
+import { FAKE_SERVER_DEFINITIONS, writeFakeServerBinDirectory } from "../fixtures/server.ts";
 
 describe("LspServerRegistry", () => {
   it("leaves servers that are disabled by default off", () => {

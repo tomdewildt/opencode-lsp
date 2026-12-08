@@ -10,11 +10,11 @@ interface FakeToolCallEvent {
 }
 
 export function buildFakeToolApi() {
-  const registeredHooks: ((event: FakeToolCallEvent) => Promise<void> | void)[] = [];
+  let registeredHook: ((event: FakeToolCallEvent) => Promise<void> | void) | undefined;
   const registeredTools: OpencodeTool[] = [];
   const toolApi = {
     hook: async (_name: string, handler: (event: FakeToolCallEvent) => Promise<void> | void) => {
-      registeredHooks.push(handler);
+      registeredHook = handler;
       return { dispose: async () => undefined };
     },
     transform: async (edit: (editor: { add: (tool: OpencodeTool) => void }) => void) => {
@@ -25,9 +25,7 @@ export function buildFakeToolApi() {
 
   const sendHookEvent = async (event: Omit<FakeToolCallEvent, "status">, status = "completed"): Promise<string> => {
     const toolEvent = { status, ...event };
-    for (const hook of registeredHooks) {
-      await hook(toolEvent);
-    }
+    await registeredHook!(toolEvent);
     return toolEvent.result.content;
   };
 

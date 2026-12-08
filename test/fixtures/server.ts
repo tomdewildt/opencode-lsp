@@ -1,7 +1,11 @@
 import { mkdir, writeFile } from "node:fs/promises";
 import path from "node:path";
 
+import { LspProcessConnection } from "../../src/lsp/connection.ts";
+import { LspServer } from "../../src/lsp/server.ts";
 import type { LspServerDefinition } from "../../src/lsp/types.ts";
+import { FakeLspClientStarter } from "./client.ts";
+import type { FakeMode } from "./scripts/run-server.ts";
 
 const FAKE_SERVER_BINARIES = [
   "ansible-language-server",
@@ -60,4 +64,29 @@ export async function writeFakeServerBinDirectory(parentDirectory: string): Prom
   // oxlint is detected by `--lsp` in its help output.
   await writeFile(path.join(directory, "oxlint"), "#!/bin/sh\necho --lsp\n", { mode: 0o755 });
   return directory;
+}
+
+export function buildFakeServerDefinition(
+  id: string,
+  findWorkspaceDirectory: LspServerDefinition["findWorkspaceDirectory"] = async (_file, finder) => finder.directory,
+): LspServerDefinition {
+  return {
+    id,
+    extensions: [".ts"],
+    findWorkspaceDirectory,
+    findLaunchConfig: async () => ({ status: "unavailable", reason: "started by the fake starter" }),
+  };
+}
+
+export function buildFakeServer() {
+  const starter = new FakeLspClientStarter();
+  const server = new LspServer(buildFakeServerDefinition("fake"), "/project", starter.startClient);
+  return { starter, server };
+}
+
+export function startFakeServerConnection(mode: FakeMode): Promise<LspProcessConnection> {
+  return LspProcessConnection.start(
+    { command: [process.execPath, FAKE_SERVER_SCRIPT], env: { FAKE_MODE: mode } },
+    import.meta.dir,
+  );
 }

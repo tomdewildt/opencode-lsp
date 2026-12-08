@@ -7,52 +7,21 @@ import {
   type TextDocumentPositionParams,
 } from "vscode-languageserver-protocol";
 
-import { LspDocumentStore } from "../src/lsp/documents.ts";
-import { LspManager } from "../src/lsp/manager.ts";
-import { LspServerRegistry } from "../src/lsp/registry.ts";
-import type { LspRequestSender, LspServerDefinition } from "../src/lsp/types.ts";
-import { LspWorkspaceFinder } from "../src/lsp/workspace.ts";
-import { parseOptions } from "../src/options.ts";
-import { OpencodeLspService } from "../src/service.ts";
-import { FakeLspClientStarter } from "./fixtures/client.ts";
+import type { LspRequestSender } from "../src/lsp/types.ts";
 import { buildFakeDiagnostic } from "./fixtures/diagnostics.ts";
+import { buildFakeService } from "./fixtures/service.ts";
 import { buildFakeWorkspaceSymbol } from "./fixtures/symbols.ts";
 
-const PROJECT_DIRECTORY = "/project";
 const FILE = "/project/src/a.ts";
 const FILE_URI = "file:///project/src/a.ts";
 
 const sendHoverRequest = (params: TextDocumentPositionParams, sender: LspRequestSender) =>
   sender.sendRequest(HoverRequest.type, params);
 
-function buildFakeDefinition(id: string): LspServerDefinition {
-  return {
-    id,
-    extensions: [".ts"],
-    findWorkspaceDirectory: async (_file, finder) => finder.directory,
-    findLaunchConfig: async () => ({ status: "unavailable", reason: "started by the fake starter" }),
-  };
-}
-
-function buildService(serverIDs: readonly string[] = ["first"], textByFile = new Map([[FILE, "const a = 1;"]])) {
-  const starter = new FakeLspClientStarter();
-  const manager = new LspManager(
-    0,
-    new LspServerRegistry(serverIDs.map(buildFakeDefinition), parseOptions({})),
-    new LspWorkspaceFinder(PROJECT_DIRECTORY),
-    starter.startClient,
-  );
-  const documents = new LspDocumentStore(
-    async (file) => file,
-    async (file) => textByFile.get(file) ?? "",
-  );
-  return { starter, service: new OpencodeLspService(manager, documents) };
-}
-
 describe("OpencodeLspService", () => {
   it("diagnoses a file with the diagnostics of every server and no failed servers once they settle", async () => {
     // Arrange
-    const { starter, service } = buildService(["first", "second"]);
+    const { starter, service } = buildFakeService(["first", "second"]);
     await service.syncFiles([FILE]);
     starter.clients[0]!.diagnosticsByUri.set(FILE_URI, [buildFakeDiagnostic("First.", 1)]);
     starter.clients[1]!.diagnosticsByUri.set(FILE_URI, [buildFakeDiagnostic("Second.", 1)]);
@@ -71,7 +40,7 @@ describe("OpencodeLspService", () => {
 
   it("reports a server that did not settle before the timeout", async () => {
     // Arrange
-    const { starter, service } = buildService();
+    const { starter, service } = buildFakeService();
     await service.syncFiles([FILE]);
     starter.clients[0]!.isSettled = false;
 
@@ -89,7 +58,7 @@ describe("OpencodeLspService", () => {
     ["reports a server that failed to start", "failed" as const, [{ serverID: "first", reason: "initialize failed" }]],
   ])("%s when diagnosing", async (_, startResult, expectedFailures) => {
     // Arrange
-    const { starter, service } = buildService();
+    const { starter, service } = buildFakeService();
     starter.nextResult = startResult;
 
     // Act
@@ -101,7 +70,7 @@ describe("OpencodeLspService", () => {
 
   it("collects related files whose diagnostics changed during the wait, keeping their first previous diagnostics", async () => {
     // Arrange
-    const { starter, service } = buildService();
+    const { starter, service } = buildFakeService();
     await service.syncFiles([FILE]);
     const client = starter.clients[0]!;
     client.waitForDiagnostics = async () => {
@@ -122,7 +91,7 @@ describe("OpencodeLspService", () => {
 
   it("collects no related files unless asked", async () => {
     // Arrange
-    const { starter, service } = buildService();
+    const { starter, service } = buildFakeService();
     await service.syncFiles([FILE]);
     const client = starter.clients[0]!;
     client.waitForDiagnostics = async () => {
@@ -143,7 +112,7 @@ describe("OpencodeLspService", () => {
       [FILE, ""],
       ["/project/src/b.ts", "\nexport function greet() {}\n"],
     ]);
-    const { starter, service } = buildService(["first"], textByFile);
+    const { starter, service } = buildFakeService(["first"], textByFile);
     await service.syncFiles([FILE]);
     const client = starter.clients[0]!;
     client.capabilities = { workspaceSymbolProvider: true, hoverProvider: true };
@@ -186,7 +155,7 @@ describe("OpencodeLspService", () => {
     ["symbolNotAFile", [buildFakeWorkspaceSymbol("greet", "jdt://contents/Greet.class", 1)]],
   ])("reports a symbol lookup as %s", async (expectedStatus, symbols) => {
     // Arrange
-    const { starter, service } = buildService();
+    const { starter, service } = buildFakeService();
     await service.syncFiles([FILE]);
     starter.clients[0]!.capabilities = { workspaceSymbolProvider: true, hoverProvider: true };
     starter.clients[0]!.answerRequest = async () => symbols;
@@ -204,7 +173,7 @@ describe("OpencodeLspService", () => {
 
   it("reports a position request for a symbol without a server that looks symbols up", async () => {
     // Arrange
-    const { service } = buildService();
+    const { service } = buildFakeService();
 
     // Act
     const result = await service.sendPositionRequest(
@@ -219,7 +188,7 @@ describe("OpencodeLspService", () => {
 
   it("checks the requested file supports the request before looking a symbol up", async () => {
     // Arrange
-    const { starter, service } = buildService();
+    const { starter, service } = buildFakeService();
     await service.syncFiles([FILE]);
     const client = starter.clients[0]!;
     client.capabilities = { workspaceSymbolProvider: true };
@@ -247,7 +216,7 @@ describe("OpencodeLspService", () => {
 
   it("names the servers that are not available when none runs", async () => {
     // Arrange
-    const { starter, service } = buildService();
+    const { starter, service } = buildFakeService();
     starter.nextResult = "unavailable";
 
     // Act
@@ -270,7 +239,7 @@ describe("OpencodeLspService", () => {
 
   it("sends a file request with the synced file's text document", async () => {
     // Arrange
-    const { starter, service } = buildService();
+    const { starter, service } = buildFakeService();
     await service.syncFiles([FILE]);
     const client = starter.clients[0]!;
     client.capabilities = { documentSymbolProvider: true };
@@ -287,7 +256,7 @@ describe("OpencodeLspService", () => {
 
   it("sends a position request to every capable server and merges their results", async () => {
     // Arrange
-    const { starter, service } = buildService(["first", "second", "third"]);
+    const { starter, service } = buildFakeService(["first", "second", "third"]);
     await service.syncFiles([FILE]);
     const requests: unknown[] = [];
     starter.clients.forEach((client, index) => {
@@ -316,7 +285,7 @@ describe("OpencodeLspService", () => {
 
   it("names the running servers when none supports the request", async () => {
     // Arrange
-    const { starter, service } = buildService();
+    const { starter, service } = buildFakeService();
     await service.syncFiles([FILE]);
     starter.clients[0]!.capabilities = {};
 
@@ -340,7 +309,7 @@ describe("OpencodeLspService", () => {
 
   it("reports a failed request when every server fails", async () => {
     // Arrange
-    const { service } = buildService();
+    const { service } = buildFakeService();
 
     // Act
     const result = await service.sendPositionRequest(
@@ -359,7 +328,7 @@ describe("OpencodeLspService", () => {
   it("asks the server that found a symbol about a file outside the project", async () => {
     // Arrange
     const libraryFile = "/library/greet.ts";
-    const { starter, service } = buildService(
+    const { starter, service } = buildFakeService(
       ["first"],
       new Map([
         [FILE, ""],

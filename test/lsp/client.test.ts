@@ -5,30 +5,13 @@ import {
   HoverRequest,
   LSPErrorCodes,
   ResponseError,
-  type ServerCapabilities,
   TextDocumentSyncKind,
 } from "vscode-languageserver-protocol";
 
 import { LspClient } from "../../src/lsp/client.ts";
-import type { LspDocument, LspProtocolConfig } from "../../src/lsp/types.ts";
+import { buildFakeDocument, FAKE_FILE_URI, FAKE_WORKSPACE_DIRECTORY, startFakeClient } from "../fixtures/client.ts";
 import { FakeLspConnection } from "../fixtures/connection.ts";
 import { buildFakeDiagnostic } from "../fixtures/diagnostics.ts";
-
-const WORKSPACE_DIRECTORY = "/project";
-const FILE_URI = "file:///project/src/app.ts";
-
-function buildDocument(text: string, version = 0, overrides: Partial<LspDocument> = {}): LspDocument {
-  return { requestedUri: FILE_URI, resolvedUri: FILE_URI, version, text, ...overrides };
-}
-
-async function startFakeClient(
-  capabilities: ServerCapabilities = {},
-  config: LspProtocolConfig = {},
-): Promise<{ client: LspClient; connection: FakeLspConnection }> {
-  const connection = new FakeLspConnection({ initialize: () => ({ capabilities }) });
-  const client = await LspClient.start(config, WORKSPACE_DIRECTORY, connection);
-  return { client, connection };
-}
 
 describe("LspClient", () => {
   it("sends initialize with the workspace folder and the initialization options", async () => {
@@ -63,7 +46,7 @@ describe("LspClient", () => {
     connection.sendExit(1);
 
     // Act
-    const start = LspClient.start({}, WORKSPACE_DIRECTORY, connection);
+    const start = LspClient.start({}, FAKE_WORKSPACE_DIRECTORY, connection);
 
     // Assert
     await expect(start).rejects.toThrow("exited with code 1");
@@ -75,32 +58,32 @@ describe("LspClient", () => {
     const { client, connection } = await startFakeClient({ textDocumentSync: TextDocumentSyncKind.Full });
 
     // Act
-    await client.syncDocument(buildDocument("a"));
-    await client.syncDocument(buildDocument("b", 0));
+    await client.syncDocument(buildFakeDocument("a"));
+    await client.syncDocument(buildFakeDocument("b", 0));
 
     // Assert
     const [, openNotification, changeNotification] = connection.sentNotifications;
     expect(openNotification).toEqual({
       method: "textDocument/didOpen",
-      params: { textDocument: { uri: FILE_URI, languageId: "typescript", version: 0, text: "a" } },
+      params: { textDocument: { uri: FAKE_FILE_URI, languageId: "typescript", version: 0, text: "a" } },
     });
     expect(changeNotification).toEqual({
       method: "textDocument/didChange",
-      params: { textDocument: { uri: FILE_URI, version: 1 }, contentChanges: [{ text: "b" }] },
+      params: { textDocument: { uri: FAKE_FILE_URI, version: 1 }, contentChanges: [{ text: "b" }] },
     });
   });
 
   it("sends a change that replaces the whole old text to a server that asked for incremental changes", async () => {
     // Arrange
     const { client, connection } = await startFakeClient({ textDocumentSync: TextDocumentSyncKind.Incremental });
-    await client.syncDocument(buildDocument("one\ntwo"));
+    await client.syncDocument(buildFakeDocument("one\ntwo"));
 
     // Act
-    await client.syncDocument(buildDocument("three", 1));
+    await client.syncDocument(buildFakeDocument("three", 1));
 
     // Assert
     expect(connection.sentNotifications.at(-1)?.params).toEqual({
-      textDocument: { uri: FILE_URI, version: 1 },
+      textDocument: { uri: FAKE_FILE_URI, version: 1 },
       contentChanges: [{ range: { start: { line: 0, character: 0 }, end: { line: 1, character: 3 } }, text: "three" }],
     });
   });
@@ -108,10 +91,10 @@ describe("LspClient", () => {
   it("sends nothing when the content did not change", async () => {
     // Arrange
     const { client, connection } = await startFakeClient();
-    await client.syncDocument(buildDocument("a"));
+    await client.syncDocument(buildFakeDocument("a"));
 
     // Act
-    await client.syncDocument(buildDocument("a", 1));
+    await client.syncDocument(buildFakeDocument("a", 1));
 
     // Assert
     expect(connection.getSentMethods()).toEqual(["initialized", "textDocument/didOpen"]);
@@ -122,7 +105,7 @@ describe("LspClient", () => {
     const { client, connection } = await startFakeClient();
 
     // Act
-    await Promise.all([client.syncDocument(buildDocument("a")), client.syncDocument(buildDocument("b"))]);
+    await Promise.all([client.syncDocument(buildFakeDocument("a")), client.syncDocument(buildFakeDocument("b"))]);
 
     // Assert
     expect(connection.getSentMethods()).toEqual(["initialized", "textDocument/didOpen", "textDocument/didChange"]);
@@ -133,12 +116,12 @@ describe("LspClient", () => {
     const { client, connection } = await startFakeClient({ textDocumentSync: { save: { includeText: true } } });
 
     // Act
-    await client.syncDocument(buildDocument("a"));
+    await client.syncDocument(buildFakeDocument("a"));
 
     // Assert
     expect(connection.sentNotifications.at(-1)).toEqual({
       method: "textDocument/didSave",
-      params: { textDocument: { uri: FILE_URI }, text: "a" },
+      params: { textDocument: { uri: FAKE_FILE_URI }, text: "a" },
     });
   });
 
@@ -156,9 +139,9 @@ describe("LspClient", () => {
     });
 
     // Act
-    await client.syncDocument(buildDocument("a"));
-    await client.syncDocument(buildDocument("b"));
-    await client.syncDocument(buildDocument("c", 0, { requestedUri: "file:///project/README.md" }));
+    await client.syncDocument(buildFakeDocument("a"));
+    await client.syncDocument(buildFakeDocument("b"));
+    await client.syncDocument(buildFakeDocument("c", 0, { requestedUri: "file:///project/README.md" }));
 
     // Assert
     expect(connection.getSentMethods()).toEqual([
@@ -169,8 +152,8 @@ describe("LspClient", () => {
       "textDocument/didChange",
       "textDocument/didOpen",
     ]);
-    expect(connection.sentNotifications[1]?.params).toEqual({ changes: [{ uri: FILE_URI, type: 1 }] });
-    expect(connection.sentNotifications[3]?.params).toEqual({ changes: [{ uri: FILE_URI, type: 2 }] });
+    expect(connection.sentNotifications[1]?.params).toEqual({ changes: [{ uri: FAKE_FILE_URI, type: 1 }] });
+    expect(connection.sentNotifications[3]?.params).toEqual({ changes: [{ uri: FAKE_FILE_URI, type: 2 }] });
   });
 
   it("stops notifying watched file changes after the watcher is unregistered", async () => {
@@ -183,7 +166,7 @@ describe("LspClient", () => {
     await connection.sendServerRequest("client/unregisterCapability", { unregisterations: [watchRegistration] });
 
     // Act
-    await client.syncDocument(buildDocument("a"));
+    await client.syncDocument(buildFakeDocument("a"));
 
     // Assert
     expect(connection.getSentMethods()).toEqual(["initialized", "textDocument/didOpen"]);
@@ -197,19 +180,19 @@ describe("LspClient", () => {
 
     // Act
     connection.sendServerNotification("textDocument/publishDiagnostics", {
-      uri: FILE_URI,
+      uri: FAKE_FILE_URI,
       diagnostics: [buildFakeDiagnostic("broken")],
     });
 
     // Assert
-    expect(client.getDiagnosticsForUri(FILE_URI)).toEqual([buildFakeDiagnostic("broken")]);
-    expect(notifiedChanges).toEqual([{ uri: FILE_URI, previous: [], current: [buildFakeDiagnostic("broken")] }]);
+    expect(client.getDiagnosticsForUri(FAKE_FILE_URI)).toEqual([buildFakeDiagnostic("broken")]);
+    expect(notifiedChanges).toEqual([{ uri: FAKE_FILE_URI, previous: [], current: [buildFakeDiagnostic("broken")] }]);
   });
 
   it("records diagnostics a server pushes under the resolved path of a symlinked file", async () => {
     // Arrange
     const { client, connection } = await startFakeClient();
-    await client.syncDocument(buildDocument("a", 0, { resolvedUri: "file:///resolved/src/app.ts" }));
+    await client.syncDocument(buildFakeDocument("a", 0, { resolvedUri: "file:///resolved/src/app.ts" }));
 
     // Act
     connection.sendServerNotification("textDocument/publishDiagnostics", {
@@ -218,32 +201,32 @@ describe("LspClient", () => {
     });
 
     // Assert
-    expect(client.getDiagnosticsForUri(FILE_URI)).toEqual([buildFakeDiagnostic("broken")]);
+    expect(client.getDiagnosticsForUri(FAKE_FILE_URI)).toEqual([buildFakeDiagnostic("broken")]);
   });
 
   it("drops diagnostics pushed before the first open", async () => {
     // Arrange
     const { client, connection } = await startFakeClient();
     connection.sendServerNotification("textDocument/publishDiagnostics", {
-      uri: FILE_URI,
+      uri: FAKE_FILE_URI,
       diagnostics: [buildFakeDiagnostic("stale")],
     });
 
     // Act
-    await client.syncDocument(buildDocument("a"));
+    await client.syncDocument(buildFakeDocument("a"));
 
     // Assert
-    expect(client.getDiagnosticsForUri(FILE_URI)).toEqual([]);
+    expect(client.getDiagnosticsForUri(FAKE_FILE_URI)).toEqual([]);
   });
 
   it("waits until the diagnostics for the synced version are pushed", async () => {
     // Arrange
     const { client, connection } = await startFakeClient();
-    await client.syncDocument(buildDocument("a", 4));
+    await client.syncDocument(buildFakeDocument("a", 4));
     setTimeout(
       () =>
         connection.sendServerNotification("textDocument/publishDiagnostics", {
-          uri: FILE_URI,
+          uri: FAKE_FILE_URI,
           version: 4,
           diagnostics: [buildFakeDiagnostic("broken")],
         }),
@@ -251,25 +234,25 @@ describe("LspClient", () => {
     );
 
     // Act
-    const isSettled = await client.waitForDiagnostics(FILE_URI, Date.now() + 1000);
+    const isSettled = await client.waitForDiagnostics(FAKE_FILE_URI, Date.now() + 1000);
 
     // Assert
     expect(isSettled).toBe(true);
-    expect(client.getDiagnosticsForUri(FILE_URI)).toEqual([buildFakeDiagnostic("broken")]);
+    expect(client.getDiagnosticsForUri(FAKE_FILE_URI)).toEqual([buildFakeDiagnostic("broken")]);
   });
 
   it("does not settle on diagnostics pushed for an older version", async () => {
     // Arrange
     const { client, connection } = await startFakeClient();
-    await client.syncDocument(buildDocument("a", 4));
+    await client.syncDocument(buildFakeDocument("a", 4));
     connection.sendServerNotification("textDocument/publishDiagnostics", {
-      uri: FILE_URI,
+      uri: FAKE_FILE_URI,
       version: 3,
       diagnostics: [buildFakeDiagnostic("old")],
     });
 
     // Act
-    const isSettled = await client.waitForDiagnostics(FILE_URI, Date.now() + 250);
+    const isSettled = await client.waitForDiagnostics(FAKE_FILE_URI, Date.now() + 250);
 
     // Assert
     expect(isSettled).toBe(false);
@@ -278,10 +261,10 @@ describe("LspClient", () => {
   it("gives up at the deadline when the server stays silent", async () => {
     // Arrange
     const { client } = await startFakeClient();
-    await client.syncDocument(buildDocument("a"));
+    await client.syncDocument(buildFakeDocument("a"));
 
     // Act
-    const isSettled = await client.waitForDiagnostics(FILE_URI, Date.now() + 100);
+    const isSettled = await client.waitForDiagnostics(FAKE_FILE_URI, Date.now() + 100);
 
     // Assert
     expect(isSettled).toBe(false);
@@ -290,17 +273,17 @@ describe("LspClient", () => {
   it("does not settle before the check the server runs on save has ended", async () => {
     // Arrange
     const { client, connection } = await startFakeClient({}, { diagnosticsProgressTokenPrefix: "fake/check" });
-    await client.syncDocument(buildDocument("a"));
+    await client.syncDocument(buildFakeDocument("a"));
     connection.sendServerNotification("textDocument/publishDiagnostics", {
-      uri: FILE_URI,
+      uri: FAKE_FILE_URI,
       diagnostics: [buildFakeDiagnostic("early")],
     });
 
     // Act
-    const isSettledBeforeCheck = await client.waitForDiagnostics(FILE_URI, Date.now() + 250);
+    const isSettledBeforeCheck = await client.waitForDiagnostics(FAKE_FILE_URI, Date.now() + 250);
     connection.sendServerNotification("$/progress", { token: "fake/check/0", value: { kind: "begin" } });
     connection.sendServerNotification("$/progress", { token: "fake/check/0", value: { kind: "end" } });
-    const isSettledAfterCheck = await client.waitForDiagnostics(FILE_URI, Date.now() + 1000);
+    const isSettledAfterCheck = await client.waitForDiagnostics(FAKE_FILE_URI, Date.now() + 1000);
 
     // Assert
     expect(isSettledBeforeCheck).toBe(false);
@@ -316,14 +299,14 @@ describe("LspClient", () => {
       kind: DocumentDiagnosticReportKind.Full,
       items: [buildFakeDiagnostic("pulled")],
     }));
-    await client.syncDocument(buildDocument("a"));
+    await client.syncDocument(buildFakeDocument("a"));
 
     // Act
-    const isSettled = await client.waitForDiagnostics(FILE_URI, Date.now() + 1000);
+    const isSettled = await client.waitForDiagnostics(FAKE_FILE_URI, Date.now() + 1000);
 
     // Assert
     expect(isSettled).toBe(true);
-    expect(client.getDiagnosticsForUri(FILE_URI)).toEqual([buildFakeDiagnostic("pulled")]);
+    expect(client.getDiagnosticsForUri(FAKE_FILE_URI)).toEqual([buildFakeDiagnostic("pulled")]);
     const pullRequests = connection.sentRequests.filter((request) => request.method === "textDocument/diagnostic");
     expect(pullRequests.length).toBe(2);
   });
@@ -344,13 +327,13 @@ describe("LspClient", () => {
         },
       ],
     });
-    await client.syncDocument(buildDocument("a"));
+    await client.syncDocument(buildFakeDocument("a"));
 
     // Act
-    await client.waitForDiagnostics(FILE_URI, Date.now() + 1000);
+    await client.waitForDiagnostics(FAKE_FILE_URI, Date.now() + 1000);
 
     // Assert
-    expect(client.getDiagnosticsForUri(FILE_URI).map((diagnostic) => diagnostic.message)).toEqual([
+    expect(client.getDiagnosticsForUri(FAKE_FILE_URI).map((diagnostic) => diagnostic.message)).toEqual([
       "from default",
       "from lint",
     ]);
@@ -361,7 +344,7 @@ describe("LspClient", () => {
     const { client } = await startFakeClient();
 
     // Act
-    const isSettled = await client.waitForDiagnostics(FILE_URI, Date.now() + 1000);
+    const isSettled = await client.waitForDiagnostics(FAKE_FILE_URI, Date.now() + 1000);
 
     // Assert
     expect(isSettled).toBe(false);
@@ -397,7 +380,7 @@ describe("LspClient", () => {
 
     // Act
     const hover = await client.sendRequest(HoverRequest.type, {
-      textDocument: { uri: FILE_URI },
+      textDocument: { uri: FAKE_FILE_URI },
       position: { line: 0, character: 0 },
     });
 
@@ -415,7 +398,7 @@ describe("LspClient", () => {
 
     // Act
     const hover = client.sendRequest(HoverRequest.type, {
-      textDocument: { uri: FILE_URI },
+      textDocument: { uri: FAKE_FILE_URI },
       position: { line: 0, character: 0 },
     });
 

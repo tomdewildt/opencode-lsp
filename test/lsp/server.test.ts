@@ -1,34 +1,14 @@
 import { describe, expect, it } from "bun:test";
 
-import { LspServer } from "../../src/lsp/server.ts";
-import type { LspServerDefinition } from "../../src/lsp/types.ts";
-import { FakeLspClientStarter } from "../fixtures/client.ts";
+import { buildFakeServer } from "../fixtures/server.ts";
 
 const URI = "file:///project/main.ts";
 const DOCUMENT = { requestedUri: URI, resolvedUri: URI, version: 0, text: "const a = 1;\n" };
-const DEFINITION: LspServerDefinition = {
-  id: "fake",
-  extensions: [".ts"],
-  findWorkspaceDirectory: async () => "/project",
-  findLaunchConfig: async () => ({ status: "unavailable", reason: "not used" }),
-};
-
-function buildServer() {
-  const starter = new FakeLspClientStarter();
-  const server = new LspServer(DEFINITION, "/project", starter.startClient);
-  return { starter, server };
-}
-
-// The server records the exit asynchronously, after `exited` resolves.
-async function sendCrash(starter: FakeLspClientStarter): Promise<void> {
-  starter.clients.at(-1)!.sendExit();
-  await Bun.sleep(0);
-}
 
 describe("LspServer", () => {
   it("is ready once its client started", async () => {
     // Arrange
-    const { server } = buildServer();
+    const { server } = buildFakeServer();
 
     // Act
     const result = await server.start(0);
@@ -40,7 +20,7 @@ describe("LspServer", () => {
 
   it("starts one client for concurrent starts", async () => {
     // Arrange
-    const { starter, server } = buildServer();
+    const { starter, server } = buildFakeServer();
 
     // Act
     await Promise.all([server.start(0), server.start(0)]);
@@ -54,7 +34,7 @@ describe("LspServer", () => {
     ["failed", "failed", "initialize failed"],
   ] as const)("after a start result of %s, stays %s", async (nextResult, expectedState, expectedReason) => {
     // Arrange
-    const { starter, server } = buildServer();
+    const { starter, server } = buildFakeServer();
     starter.nextResult = nextResult;
     await server.start(0);
     starter.nextResult = "ok";
@@ -69,9 +49,9 @@ describe("LspServer", () => {
 
   it("restarts on next use after a crash", async () => {
     // Arrange
-    const { starter, server } = buildServer();
+    const { starter, server } = buildFakeServer();
     await server.start(0);
-    await sendCrash(starter);
+    await starter.sendCrash();
     const crashedStatus = server.getStatus();
 
     // Act
@@ -85,12 +65,12 @@ describe("LspServer", () => {
 
   it("gives up after the fourth crash", async () => {
     // Arrange
-    const { starter, server } = buildServer();
+    const { starter, server } = buildFakeServer();
 
     // Act
     for (let crash = 0; crash < 4; crash += 1) {
       await server.start(crash);
-      await sendCrash(starter);
+      await starter.sendCrash();
     }
     await server.start(4);
 
@@ -106,7 +86,7 @@ describe("LspServer", () => {
     "is idle when last used more than the timeout ago (now %d, timeout %d → %p)",
     async (now, timeout, isExpectedIdle) => {
       // Arrange
-      const { server } = buildServer();
+      const { server } = buildFakeServer();
       await server.start(0);
 
       // Act
@@ -119,7 +99,7 @@ describe("LspServer", () => {
 
   it("starts a new client after it was stopped", async () => {
     // Arrange
-    const { starter, server } = buildServer();
+    const { starter, server } = buildFakeServer();
     await server.start(0);
     await server.stop();
     const stoppedState = server.getStatus().state;
@@ -135,7 +115,7 @@ describe("LspServer", () => {
 
   it("disposes a client that finished starting after the server was disposed", async () => {
     // Arrange
-    const { starter, server } = buildServer();
+    const { starter, server } = buildFakeServer();
     let releaseStart = () => {};
     starter.startGate = new Promise((resolve) => {
       releaseStart = resolve;
@@ -154,7 +134,7 @@ describe("LspServer", () => {
 
   it("reports a crash during the diagnostics wait as failed", async () => {
     // Arrange
-    const { starter, server } = buildServer();
+    const { starter, server } = buildFakeServer();
     await server.start(0);
     const client = starter.clients[0]!;
     client.waitForDiagnostics = async () => {
@@ -176,7 +156,7 @@ describe("LspServer", () => {
 
   it("reports a request that throws as failed", async () => {
     // Arrange
-    const { server } = buildServer();
+    const { server } = buildFakeServer();
     await server.start(0);
 
     // Act
@@ -190,7 +170,7 @@ describe("LspServer", () => {
 
   it("sends documents to its client", async () => {
     // Arrange
-    const { starter, server } = buildServer();
+    const { starter, server } = buildFakeServer();
     await server.start(0);
 
     // Act
@@ -203,7 +183,7 @@ describe("LspServer", () => {
 
   it("reports why it cannot sync a document before it started", async () => {
     // Arrange
-    const { server } = buildServer();
+    const { server } = buildFakeServer();
 
     // Act
     const result = await server.syncDocument(DOCUMENT);
@@ -214,7 +194,7 @@ describe("LspServer", () => {
 
   it("tells its status listeners about every state change", async () => {
     // Arrange
-    const { server } = buildServer();
+    const { server } = buildFakeServer();
     const states: string[] = [];
     server.addStatusListener(() => states.push(server.getStatus().state));
 
@@ -228,7 +208,7 @@ describe("LspServer", () => {
 
   it("passes its client's diagnostics changes on to its listeners", async () => {
     // Arrange
-    const { starter, server } = buildServer();
+    const { starter, server } = buildFakeServer();
     const changedUris: string[] = [];
     server.addDiagnosticsListener((uri) => changedUris.push(uri));
     await server.start(0);

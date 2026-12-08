@@ -1,19 +1,6 @@
 import { describe, expect, it } from "bun:test";
 
-import { LspDocumentStore } from "../../src/lsp/documents.ts";
-
-function buildFakeDocumentStore(textByFile: Map<string, string>, resolvedPathByFile = new Map<string, string>()) {
-  return new LspDocumentStore(
-    async (file) => {
-      const resolvedPath = resolvedPathByFile.get(file);
-      if (!resolvedPath) {
-        throw new Error(`ENOENT: ${file}`);
-      }
-      return resolvedPath;
-    },
-    async (file) => textByFile.get(file) ?? "",
-  );
-}
+import { buildFakeDocumentStore } from "../fixtures/documents.ts";
 
 describe("LspDocumentStore", () => {
   it("reads a new file as version 0", async () => {

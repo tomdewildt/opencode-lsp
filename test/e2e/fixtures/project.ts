@@ -6,7 +6,7 @@ import { LspBinaryFinder } from "../../../src/lsp/binaries.ts";
 import { DEFAULT_SERVER_DEFINITIONS, LspServerRegistry } from "../../../src/lsp/registry.ts";
 import { LspWorkspaceFinder } from "../../../src/lsp/workspace.ts";
 import { parseOptions } from "../../../src/options.ts";
-import type { TestCase } from "../servers.test.ts";
+import type { TestCase } from "./plugin.ts";
 
 const FILES_DIRECTORY = path.join(import.meta.dir, "files");
 

@@ -4,36 +4,11 @@ import path from "node:path";
 import { LspBinaryFinder } from "../../src/lsp/binaries.ts";
 import { LANGUAGE_IDS } from "../../src/lsp/language.ts";
 import { DEFAULT_SERVER_DEFINITIONS, LspServerRegistry } from "../../src/lsp/registry.ts";
-import type { LspServerDefinition } from "../../src/lsp/types.ts";
 import { LspWorkspaceFinder } from "../../src/lsp/workspace.ts";
 import { parseOptions } from "../../src/options.ts";
 import { writeFakeProject } from "../fixtures/project.ts";
+import { findDefaultProtocolConfig, findDefinition, getServerIDs } from "../fixtures/registry.ts";
 import { writeFakeServerBinDirectory, FAKE_SERVER_DEFINITIONS } from "../fixtures/server.ts";
-
-function getServerIDs(definitions: readonly LspServerDefinition[]): string[] {
-  return definitions.map((definition) => definition.id);
-}
-
-function findDefinition(definitions: readonly LspServerDefinition[], serverID: string) {
-  return definitions.find((definition) => definition.id === serverID);
-}
-
-async function findDefaultProtocolConfig(
-  projectDirectory: string,
-  serverID: string,
-  serverOverrides: Record<string, unknown> = {},
-) {
-  const options = parseOptions({ servers: { ty: {}, ...serverOverrides } });
-  const definition = findDefinition(
-    new LspServerRegistry(DEFAULT_SERVER_DEFINITIONS, options).getDefinitions(),
-    serverID,
-  );
-  const result = await definition!.findLaunchConfig(projectDirectory, new LspBinaryFinder(process.env));
-  if (result.status === "unavailable") {
-    throw new Error(`${serverID} has no launch config: ${result.reason}`);
-  }
-  return result.protocol;
-}
 
 describe("LspServerRegistry", () => {
   it("leaves servers that are disabled by default off", () => {

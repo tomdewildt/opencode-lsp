@@ -2,54 +2,17 @@ import { afterEach, describe, expect, it } from "bun:test";
 import path from "node:path";
 import { pathToFileURL } from "node:url";
 
-import { LspManager } from "../../src/lsp/manager.ts";
-import { LspServerRegistry } from "../../src/lsp/registry.ts";
-import type { LspServerDefinition } from "../../src/lsp/types.ts";
-import { LspWorkspaceFinder } from "../../src/lsp/workspace.ts";
-import { parseOptions } from "../../src/options.ts";
-import { FakeLspClientStarter } from "../fixtures/client.ts";
 import { buildFakeDiagnostic } from "../fixtures/diagnostics.ts";
-import { writeFakeProject } from "../fixtures/project.ts";
-
-const MANAGERS: LspManager[] = [];
-
-// Each package with a package.json is its own workspace.
-function buildFakeDefinition(id: string): LspServerDefinition {
-  return {
-    id,
-    extensions: [".ts"],
-    findWorkspaceDirectory: (file, finder) => finder.findWorkspaceDirectoryForFile(file, ["package.json"]),
-    findLaunchConfig: async () => ({ status: "unavailable", reason: "not used" }),
-  };
-}
-
-async function buildManager(serverIDs: string[] = ["alpha"]) {
-  const projectDirectory = await writeFakeProject({
-    "main.ts": "",
-    "packages/web/package.json": "{}",
-    "packages/web/app.ts": "",
-    "packages/api/package.json": "{}",
-    "packages/api/app.ts": "",
-  });
-  const starter = new FakeLspClientStarter();
-  const manager = new LspManager(
-    0,
-    new LspServerRegistry(serverIDs.map(buildFakeDefinition), parseOptions({})),
-    new LspWorkspaceFinder(projectDirectory),
-    starter.startClient,
-  );
-  MANAGERS.push(manager);
-  return { manager, starter, projectDirectory };
-}
+import { buildFakeManager, disposeFakeManagers } from "../fixtures/manager.ts";
 
 describe("LspManager", () => {
   afterEach(async () => {
-    await Promise.all(MANAGERS.splice(0).map((manager) => manager.dispose()));
+    await disposeFakeManagers();
   });
 
   it("starts one server per definition and workspace", async () => {
     // Arrange
-    const { manager, starter, projectDirectory } = await buildManager(["alpha", "beta"]);
+    const { manager, starter, projectDirectory } = await buildFakeManager(["alpha", "beta"]);
     const file = path.join(projectDirectory, "packages/web/app.ts");
 
     // Act
@@ -65,7 +28,7 @@ describe("LspManager", () => {
 
   it("starts another server for a file in another workspace", async () => {
     // Arrange
-    const { manager, projectDirectory } = await buildManager();
+    const { manager, projectDirectory } = await buildFakeManager();
 
     // Act
     await manager.startServersForFile(path.join(projectDirectory, "packages/web/app.ts"));
@@ -79,7 +42,7 @@ describe("LspManager", () => {
 
   it("starts no server for a file outside the project", async () => {
     // Arrange
-    const { manager, starter } = await buildManager();
+    const { manager, starter } = await buildFakeManager();
 
     // Act
     const servers = await manager.startServersForFile("/elsewhere/main.ts");
@@ -91,7 +54,7 @@ describe("LspManager", () => {
 
   it("starts no server for a file no definition handles", async () => {
     // Arrange
-    const { manager, projectDirectory } = await buildManager();
+    const { manager, projectDirectory } = await buildFakeManager();
 
     // Act
     const servers = await manager.startServersForFile(path.join(projectDirectory, "README.md"));
@@ -102,7 +65,7 @@ describe("LspManager", () => {
 
   it("sorts the server statuses by server and workspace", async () => {
     // Arrange
-    const { manager, projectDirectory } = await buildManager(["beta", "alpha"]);
+    const { manager, projectDirectory } = await buildFakeManager(["beta", "alpha"]);
 
     // Act
     await manager.startServersForFile(path.join(projectDirectory, "main.ts"));
@@ -116,7 +79,7 @@ describe("LspManager", () => {
 
   it("tells its status listeners when a server changes state", async () => {
     // Arrange
-    const { manager, projectDirectory } = await buildManager();
+    const { manager, projectDirectory } = await buildFakeManager();
     let statusChangeCount = 0;
     manager.addServerStatusListener(() => {
       statusChangeCount += 1;
@@ -131,7 +94,7 @@ describe("LspManager", () => {
 
   it("returns a file's diagnostics once when several servers report them", async () => {
     // Arrange
-    const { manager, starter, projectDirectory } = await buildManager(["alpha", "beta"]);
+    const { manager, starter, projectDirectory } = await buildFakeManager(["alpha", "beta"]);
     const file = path.join(projectDirectory, "main.ts");
     const uri = pathToFileURL(file).href;
     const diagnostic = buildFakeDiagnostic("x");
@@ -149,7 +112,7 @@ describe("LspManager", () => {
 
   it("disposes its servers and starts no new ones once disposed", async () => {
     // Arrange
-    const { manager, starter, projectDirectory } = await buildManager();
+    const { manager, starter, projectDirectory } = await buildFakeManager();
     const file = path.join(projectDirectory, "main.ts");
     await manager.startServersForFile(file);
 

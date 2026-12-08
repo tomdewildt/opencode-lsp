@@ -3,15 +3,7 @@ import { describe, expect, it } from "bun:test";
 import { InitializeRequest, type InitializeResult, ShutdownRequest } from "vscode-languageserver-protocol";
 
 import { LspProcessConnection } from "../../src/lsp/connection.ts";
-import type { FakeMode } from "../fixtures/scripts/run-server.ts";
-import { FAKE_SERVER_SCRIPT } from "../fixtures/server.ts";
-
-function startFakeServerConnection(mode: FakeMode): Promise<LspProcessConnection> {
-  return LspProcessConnection.start(
-    { command: [process.execPath, FAKE_SERVER_SCRIPT], env: { FAKE_MODE: mode } },
-    import.meta.dir,
-  );
-}
+import { startFakeServerConnection } from "../fixtures/server.ts";
 
 describe("LspProcessConnection", () => {
   it("sends a request to the spawned process and returns its answer", async () => {

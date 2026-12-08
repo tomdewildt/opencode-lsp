@@ -1,15 +1,20 @@
 import type { Diagnostic, DocumentUri, ServerCapabilities } from "vscode-languageserver-protocol";
 
-import type { LspClient } from "../../src/lsp/client.ts";
+import { LspClient } from "../../src/lsp/client.ts";
 import type {
   LspClientExit,
   LspClientStartResult,
   LspDiagnosticsListener,
   LspDocument,
+  LspProtocolConfig,
   LspServerDefinition,
 } from "../../src/lsp/types.ts";
+import { FakeLspConnection } from "./connection.ts";
 
 type FakeStartResult = "ok" | "unavailable" | "failed";
+
+export const FAKE_WORKSPACE_DIRECTORY = "/project";
+export const FAKE_FILE_URI = "file:///project/src/app.ts";
 
 export class FakeLspClient {
   readonly diagnosticsByUri = new Map<DocumentUri, Diagnostic[]>();
@@ -95,4 +100,23 @@ export class FakeLspClientStarter {
     this.clients.push(client);
     return { status: "ok", client: client as unknown as LspClient };
   };
+
+  // The server records the exit asynchronously, after `exited` resolves.
+  async sendCrash(): Promise<void> {
+    this.clients.at(-1)!.sendExit();
+    await Bun.sleep(0);
+  }
+}
+
+export function buildFakeDocument(text: string, version = 0, overrides: Partial<LspDocument> = {}): LspDocument {
+  return { requestedUri: FAKE_FILE_URI, resolvedUri: FAKE_FILE_URI, version, text, ...overrides };
+}
+
+export async function startFakeClient(
+  capabilities: ServerCapabilities = {},
+  config: LspProtocolConfig = {},
+): Promise<{ client: LspClient; connection: FakeLspConnection }> {
+  const connection = new FakeLspConnection({ initialize: () => ({ capabilities }) });
+  const client = await LspClient.start(config, FAKE_WORKSPACE_DIRECTORY, connection);
+  return { client, connection };
 }

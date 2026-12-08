@@ -1,124 +1,68 @@
 import { describe, expect, it } from "bun:test";
 
-import { type Diagnostic, DocumentDiagnosticReportKind } from "vscode-languageserver-protocol";
+import { DocumentDiagnosticReportKind } from "vscode-languageserver-protocol";
 
-import { LspDiagnostics, LspServerActivity, type LspSettleRequest } from "../../src/lsp/diagnostics.ts";
-import { buildFakeDiagnostic } from "../fixtures/diagnostics.ts";
-
-const URI = "file:///project/src/main.rs";
-const FLYCHECK_PREFIX = "rust-analyzer/flycheck";
-const FLYCHECK = `${FLYCHECK_PREFIX}/0`;
-const CACHE_PRIMING = "rustAnalyzer/cachePriming";
-const CLIPPY_DIAGNOSTIC = buildFakeDiagnostic("equal expressions as operands to `==`");
-
-type TraceEvent =
-  | { at: number; kind: "progress"; token: string; progress: "begin" | "end" }
-  | { at: number; kind: "status"; isBusy: boolean }
-  | { at: number; kind: "push"; version: number; diagnostics: Diagnostic[] };
-
-function buildRequest(overrides: Partial<LspSettleRequest> = {}): LspSettleRequest {
-  return { uri: URI, version: 1, syncedAt: 0, ...overrides };
-}
-
-// Replays the trace in 10 ms steps, the way the client wakes up, and returns what the first settled check sees.
-function findSettledDiagnostics(trace: readonly TraceEvent[], request: LspSettleRequest, deadline = 10_000) {
-  const diagnostics = new LspDiagnostics();
-  const activity = new LspServerActivity();
-  const pendingEvents = trace.toSorted((first, second) => first.at - second.at);
-
-  for (let now = request.syncedAt; now <= deadline; now += 10) {
-    while (pendingEvents[0] && pendingEvents[0].at <= now) {
-      const event = pendingEvents.shift()!;
-      if (event.kind === "progress") {
-        activity.recordProgress(event.token, event.progress, event.at);
-      } else if (event.kind === "status") {
-        activity.recordStatus(event.isBusy, event.at);
-      } else {
-        diagnostics.recordPush(URI, event.diagnostics, event.version, event.at);
-      }
-    }
-    if (diagnostics.isSettled(request, now, activity)) {
-      return diagnostics.getDiagnosticsForUri(URI);
-    }
-  }
-  return undefined;
-}
-
-// rust-analyzer 1.97.1, cold start (REDESIGN 10.1). `gap` is the time between the cancelled and the real flycheck;
-// the recorded run had 122 ms, and everything after it moves along with a longer gap.
-function buildColdTrace(gap = 122): TraceEvent[] {
-  const shift = gap - 122;
-  return [
-    { at: 503, kind: "status", isBusy: true },
-    { at: 1097, kind: "progress", token: FLYCHECK, progress: "begin" },
-    { at: 1097, kind: "push", version: 1, diagnostics: [] },
-    { at: 1097, kind: "progress", token: FLYCHECK, progress: "end" },
-    { at: 1097, kind: "progress", token: CACHE_PRIMING, progress: "begin" },
-    { at: 1219 + shift, kind: "progress", token: FLYCHECK, progress: "begin" },
-    { at: 1526 + shift, kind: "push", version: 1, diagnostics: [CLIPPY_DIAGNOSTIC] },
-    { at: 1526 + shift, kind: "progress", token: FLYCHECK, progress: "end" },
-    { at: 2050 + shift, kind: "progress", token: CACHE_PRIMING, progress: "end" },
-    { at: 2050 + shift, kind: "status", isBusy: false },
-  ];
-}
-
-// rust-analyzer 1.97.1, warm edit and save: only the flycheck progress tells when the check is done.
-function buildWarmTrace(): TraceEvent[] {
-  return [
-    { at: -5000, kind: "push", version: 1, diagnostics: [] },
-    { at: 159, kind: "progress", token: FLYCHECK, progress: "begin" },
-    { at: 231, kind: "push", version: 2, diagnostics: [CLIPPY_DIAGNOSTIC] },
-    { at: 231, kind: "progress", token: FLYCHECK, progress: "end" },
-  ];
-}
+import { LspDiagnostics, LspServerActivity } from "../../src/lsp/diagnostics.ts";
+import {
+  buildFakeColdTrace,
+  buildFakeDiagnostic,
+  buildFakeSettleRequest,
+  buildFakeWarmTrace,
+  FAKE_CLIPPY_DIAGNOSTIC,
+  FAKE_FLYCHECK,
+  FAKE_FLYCHECK_PREFIX,
+  FAKE_RUST_URI,
+  type FakeTraceEvent,
+  findSettledDiagnostics,
+} from "../fixtures/diagnostics.ts";
 
 describe("LspDiagnostics", () => {
   describe("rust-analyzer traces", () => {
     it("reports the clippy diagnostic for the recorded cold start", () => {
       // Act
       const settledDiagnostics = findSettledDiagnostics(
-        buildColdTrace(),
-        buildRequest({ diagnosticsProgressTokenPrefix: FLYCHECK_PREFIX }),
+        buildFakeColdTrace(),
+        buildFakeSettleRequest({ diagnosticsProgressTokenPrefix: FAKE_FLYCHECK_PREFIX }),
       );
 
       // Assert
-      expect(settledDiagnostics).toEqual([CLIPPY_DIAGNOSTIC]);
+      expect(settledDiagnostics).toEqual([FAKE_CLIPPY_DIAGNOSTIC]);
     });
 
     it.each([200, 300, 400, 2000])("reports the clippy diagnostic when the real check starts %d ms later", (gap) => {
       // Act
       const settledDiagnostics = findSettledDiagnostics(
-        buildColdTrace(gap),
-        buildRequest({ diagnosticsProgressTokenPrefix: FLYCHECK_PREFIX }),
+        buildFakeColdTrace(gap),
+        buildFakeSettleRequest({ diagnosticsProgressTokenPrefix: FAKE_FLYCHECK_PREFIX }),
       );
 
       // Assert
-      expect(settledDiagnostics).toEqual([CLIPPY_DIAGNOSTIC]);
+      expect(settledDiagnostics).toEqual([FAKE_CLIPPY_DIAGNOSTIC]);
     });
 
     it("reports the clippy diagnostic for the recorded warm edit", () => {
       // Act
       const settledDiagnostics = findSettledDiagnostics(
-        buildWarmTrace(),
-        buildRequest({ version: 2, diagnosticsProgressTokenPrefix: FLYCHECK_PREFIX }),
+        buildFakeWarmTrace(),
+        buildFakeSettleRequest({ version: 2, diagnosticsProgressTokenPrefix: FAKE_FLYCHECK_PREFIX }),
       );
 
       // Assert
-      expect(settledDiagnostics).toEqual([CLIPPY_DIAGNOSTIC]);
+      expect(settledDiagnostics).toEqual([FAKE_CLIPPY_DIAGNOSTIC]);
     });
 
     it("does not accept a check that was still running from an earlier save", () => {
       // Arrange
-      const trace: TraceEvent[] = [
-        { at: -50, kind: "progress", token: FLYCHECK, progress: "begin" },
+      const trace: FakeTraceEvent[] = [
+        { at: -50, kind: "progress", token: FAKE_FLYCHECK, progress: "begin" },
         { at: 100, kind: "push", version: 2, diagnostics: [] },
-        { at: 100, kind: "progress", token: FLYCHECK, progress: "end" },
+        { at: 100, kind: "progress", token: FAKE_FLYCHECK, progress: "end" },
       ];
 
       // Act
       const settledDiagnostics = findSettledDiagnostics(
         trace,
-        buildRequest({ version: 2, diagnosticsProgressTokenPrefix: FLYCHECK_PREFIX }),
+        buildFakeSettleRequest({ version: 2, diagnosticsProgressTokenPrefix: FAKE_FLYCHECK_PREFIX }),
         2000,
       );
 
@@ -128,12 +72,12 @@ describe("LspDiagnostics", () => {
 
     it("is not final when the check on save never reports progress", () => {
       // Arrange
-      const trace: TraceEvent[] = [{ at: 50, kind: "push", version: 1, diagnostics: [CLIPPY_DIAGNOSTIC] }];
+      const trace: FakeTraceEvent[] = [{ at: 50, kind: "push", version: 1, diagnostics: [FAKE_CLIPPY_DIAGNOSTIC] }];
 
       // Act
       const settledDiagnostics = findSettledDiagnostics(
         trace,
-        buildRequest({ diagnosticsProgressTokenPrefix: FLYCHECK_PREFIX }),
+        buildFakeSettleRequest({ diagnosticsProgressTokenPrefix: FAKE_FLYCHECK_PREFIX }),
         2000,
       );
 
@@ -150,10 +94,10 @@ describe("LspDiagnostics", () => {
     ])("waits out the push debounce (now %d ms → %p)", (now, isExpectedSettled) => {
       // Arrange
       const diagnostics = new LspDiagnostics();
-      diagnostics.recordPush(URI, [CLIPPY_DIAGNOSTIC], 1, 0);
+      diagnostics.recordPush(FAKE_RUST_URI, [FAKE_CLIPPY_DIAGNOSTIC], 1, 0);
 
       // Act
-      const isSettled = diagnostics.isSettled(buildRequest(), now, new LspServerActivity());
+      const isSettled = diagnostics.isSettled(buildFakeSettleRequest(), now, new LspServerActivity());
 
       // Assert
       expect(isSettled).toBe(isExpectedSettled);
@@ -162,10 +106,10 @@ describe("LspDiagnostics", () => {
     it("does not accept a push for another version", () => {
       // Arrange
       const diagnostics = new LspDiagnostics();
-      diagnostics.recordPush(URI, [], 1, 0);
+      diagnostics.recordPush(FAKE_RUST_URI, [], 1, 0);
 
       // Act
-      const isSettled = diagnostics.isSettled(buildRequest({ version: 2 }), 1000, new LspServerActivity());
+      const isSettled = diagnostics.isSettled(buildFakeSettleRequest({ version: 2 }), 1000, new LspServerActivity());
 
       // Assert
       expect(isSettled).toBe(false);
@@ -177,10 +121,10 @@ describe("LspDiagnostics", () => {
     ])("matches a push without a version by time (received at %d ms → %p)", (receivedAt, isExpectedSettled) => {
       // Arrange
       const diagnostics = new LspDiagnostics();
-      diagnostics.recordPush(URI, [], undefined, receivedAt);
+      diagnostics.recordPush(FAKE_RUST_URI, [], undefined, receivedAt);
 
       // Act
-      const isSettled = diagnostics.isSettled(buildRequest(), 1000, new LspServerActivity());
+      const isSettled = diagnostics.isSettled(buildFakeSettleRequest(), 1000, new LspServerActivity());
 
       // Assert
       expect(isSettled).toBe(isExpectedSettled);
@@ -190,11 +134,11 @@ describe("LspDiagnostics", () => {
       // Arrange
       const diagnostics = new LspDiagnostics();
       const activity = new LspServerActivity();
-      diagnostics.recordPush(URI, [], 1, 0);
+      diagnostics.recordPush(FAKE_RUST_URI, [], 1, 0);
       activity.recordProgress("work", "begin", 10);
 
       // Act
-      const isSettled = diagnostics.isSettled(buildRequest(), 1000, activity);
+      const isSettled = diagnostics.isSettled(buildFakeSettleRequest(), 1000, activity);
 
       // Assert
       expect(isSettled).toBe(false);
@@ -206,12 +150,12 @@ describe("LspDiagnostics", () => {
       // Arrange
       const diagnostics = new LspDiagnostics();
       const activity = new LspServerActivity();
-      diagnostics.recordPull(URI, "", { kind: DocumentDiagnosticReportKind.Full, items: [] }, 0);
+      diagnostics.recordPull(FAKE_RUST_URI, "", { kind: DocumentDiagnosticReportKind.Full, items: [] }, 0);
 
       // Act
-      const isSettledBeforeQuiet = diagnostics.isSettled(buildRequest(), 300, activity);
-      diagnostics.recordPull(URI, "", { kind: DocumentDiagnosticReportKind.Unchanged, resultId: "1" }, 300);
-      const isSettledAfterQuiet = diagnostics.isSettled(buildRequest(), 300, activity);
+      const isSettledBeforeQuiet = diagnostics.isSettled(buildFakeSettleRequest(), 300, activity);
+      diagnostics.recordPull(FAKE_RUST_URI, "", { kind: DocumentDiagnosticReportKind.Unchanged, resultId: "1" }, 300);
+      const isSettledAfterQuiet = diagnostics.isSettled(buildFakeSettleRequest(), 300, activity);
 
       // Assert
       expect(isSettledBeforeQuiet).toBe(false);
@@ -221,11 +165,11 @@ describe("LspDiagnostics", () => {
     it("does not accept a full pull requested before the sync", () => {
       // Arrange
       const diagnostics = new LspDiagnostics();
-      diagnostics.recordPull(URI, "", { kind: DocumentDiagnosticReportKind.Full, items: [] }, -10);
-      diagnostics.recordPull(URI, "", { kind: DocumentDiagnosticReportKind.Unchanged, resultId: "1" }, 400);
+      diagnostics.recordPull(FAKE_RUST_URI, "", { kind: DocumentDiagnosticReportKind.Full, items: [] }, -10);
+      diagnostics.recordPull(FAKE_RUST_URI, "", { kind: DocumentDiagnosticReportKind.Unchanged, resultId: "1" }, 400);
 
       // Act
-      const isSettled = diagnostics.isSettled(buildRequest(), 400, new LspServerActivity());
+      const isSettled = diagnostics.isSettled(buildFakeSettleRequest(), 400, new LspServerActivity());
 
       // Assert
       expect(isSettled).toBe(false);
@@ -240,7 +184,12 @@ describe("LspDiagnostics", () => {
       ["not twice after the server went quiet", 300, 400, false],
     ])("pulls %s", (_name, lastRequestedAt, now, isExpectedPull) => {
       // Act
-      const isPullDue = new LspDiagnostics().isPullDue(buildRequest(), now, lastRequestedAt, new LspServerActivity());
+      const isPullDue = new LspDiagnostics().isPullDue(
+        buildFakeSettleRequest(),
+        now,
+        lastRequestedAt,
+        new LspServerActivity(),
+      );
 
       // Assert
       expect(isPullDue).toBe(isExpectedPull);
@@ -252,7 +201,7 @@ describe("LspDiagnostics", () => {
       activity.recordStatus(true, 0);
 
       // Act
-      const isPullDue = new LspDiagnostics().isPullDue(buildRequest(), 1000, 0, activity);
+      const isPullDue = new LspDiagnostics().isPullDue(buildFakeSettleRequest(), 1000, 0, activity);
 
       // Assert
       expect(isPullDue).toBe(false);
@@ -264,31 +213,31 @@ describe("LspDiagnostics", () => {
       // Arrange
       const diagnostics = new LspDiagnostics();
       const otherDiagnostic = buildFakeDiagnostic("other", undefined, 3);
-      diagnostics.recordPush(URI, [CLIPPY_DIAGNOSTIC], 1, 0);
+      diagnostics.recordPush(FAKE_RUST_URI, [FAKE_CLIPPY_DIAGNOSTIC], 1, 0);
       diagnostics.recordPull(
-        URI,
+        FAKE_RUST_URI,
         "",
-        { kind: DocumentDiagnosticReportKind.Full, items: [CLIPPY_DIAGNOSTIC, otherDiagnostic] },
+        { kind: DocumentDiagnosticReportKind.Full, items: [FAKE_CLIPPY_DIAGNOSTIC, otherDiagnostic] },
         0,
       );
 
       // Act
-      const fileDiagnostics = diagnostics.getDiagnosticsForUri(URI);
+      const fileDiagnostics = diagnostics.getDiagnosticsForUri(FAKE_RUST_URI);
 
       // Assert
-      expect(fileDiagnostics).toEqual([CLIPPY_DIAGNOSTIC, otherDiagnostic]);
+      expect(fileDiagnostics).toEqual([FAKE_CLIPPY_DIAGNOSTIC, otherDiagnostic]);
     });
 
     it("forgets a file's diagnostics once they are deleted", () => {
       // Arrange
       const diagnostics = new LspDiagnostics();
-      diagnostics.recordPush(URI, [CLIPPY_DIAGNOSTIC], 1, 0);
+      diagnostics.recordPush(FAKE_RUST_URI, [FAKE_CLIPPY_DIAGNOSTIC], 1, 0);
 
       // Act
-      diagnostics.deleteDiagnosticsForUri(URI);
+      diagnostics.deleteDiagnosticsForUri(FAKE_RUST_URI);
 
       // Assert
-      expect(diagnostics.getDiagnosticsForUri(URI)).toEqual([]);
+      expect(diagnostics.getDiagnosticsForUri(FAKE_RUST_URI)).toEqual([]);
     });
   });
 
@@ -358,12 +307,12 @@ describe("LspServerActivity", () => {
   it("counts only progress with the prefix that began after the given time", () => {
     // Arrange
     const activity = new LspServerActivity();
-    activity.recordProgress(FLYCHECK, "begin", 10);
-    activity.recordProgress(FLYCHECK, "end", 20);
+    activity.recordProgress(FAKE_FLYCHECK, "begin", 10);
+    activity.recordProgress(FAKE_FLYCHECK, "end", 20);
 
     // Act
-    const hasCompletedSinceBefore = activity.hasProgressCompletedSince(FLYCHECK_PREFIX, 10);
-    const hasCompletedSinceAfter = activity.hasProgressCompletedSince(FLYCHECK_PREFIX, 11);
+    const hasCompletedSinceBefore = activity.hasProgressCompletedSince(FAKE_FLYCHECK_PREFIX, 10);
+    const hasCompletedSinceAfter = activity.hasProgressCompletedSince(FAKE_FLYCHECK_PREFIX, 11);
     const hasOtherCompleted = activity.hasProgressCompletedSince("other", 0);
 
     // Assert

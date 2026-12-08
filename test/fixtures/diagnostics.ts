@@ -32,8 +32,8 @@ export function findSettledDiagnostics(trace: readonly FakeTraceEvent[], request
   const pendingEvents = trace.toSorted((first, second) => first.at - second.at);
 
   for (let now = request.syncedAt; now <= deadline; now += 10) {
-    while (pendingEvents[0] && pendingEvents[0].at <= now) {
-      const event = pendingEvents.shift()!;
+    while (pendingEvents.length > 0 && pendingEvents[0].at <= now) {
+      const [event] = pendingEvents.splice(0, 1);
       if (event.kind === "progress") {
         activity.recordProgress(event.token, event.progress, event.at);
       } else if (event.kind === "status") {

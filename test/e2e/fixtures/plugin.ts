@@ -58,7 +58,10 @@ export async function sendToolRequest(
   input: object,
   tools: OpencodeTool[],
 ): Promise<string | undefined> {
-  const tool = tools.find(({ name }) => name === toolName)!;
+  const tool = tools.find(({ name }) => name === toolName);
+  if (!tool) {
+    throw new Error(`No tool named ${toolName}`);
+  }
   try {
     const result = await tool.execute(input as never, FAKE_TOOL_CONTEXT);
     return String(result.content);

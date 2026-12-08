@@ -103,7 +103,7 @@ export class FakeLspClientStarter {
 
   // The server records the exit asynchronously, after `exited` resolves.
   async sendCrash(): Promise<void> {
-    this.clients.at(-1)!.sendExit();
+    this.clients.at(-1)?.sendExit();
     await Bun.sleep(0);
   }
 }

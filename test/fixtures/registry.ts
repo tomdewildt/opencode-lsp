@@ -21,7 +21,10 @@ export async function findDefaultProtocolConfig(
     new LspServerRegistry(DEFAULT_SERVER_DEFINITIONS, options).getDefinitions(),
     serverID,
   );
-  const result = await definition!.findLaunchConfig(projectDirectory, new LspBinaryFinder(process.env));
+  if (!definition) {
+    throw new Error(`No server definition for ${serverID}`);
+  }
+  const result = await definition.findLaunchConfig(projectDirectory, new LspBinaryFinder(process.env));
   if (result.status === "unavailable") {
     throw new Error(`${serverID} has no launch config: ${result.reason}`);
   }

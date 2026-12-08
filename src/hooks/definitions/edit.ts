@@ -1,10 +1,11 @@
 import type { OpencodeToolEvent } from "../../types.ts";
+import { isJsonObject } from "../../utils.ts";
 import { formatDiagnosticsReport } from "../format.ts";
-import { getToolField } from "../hook.ts";
+import { findToolString } from "../hook.ts";
 import type { HookDefinition } from "../hook.ts";
 
 interface EditTool {
-  findEditedFiles: (event: OpencodeToolEvent) => Array<unknown>;
+  findEditedFiles: (event: OpencodeToolEvent) => Array<string | undefined>;
   shouldReportRelatedFiles: boolean;
 }
 
@@ -12,14 +13,16 @@ const EDIT_TOOLS_BY_NAME: ReadonlyMap<string, EditTool> = new Map([
   [
     "edit",
     {
-      findEditedFiles: ({ input }) => [getToolField(input, "path")],
+      findEditedFiles: ({ input }) => [findToolString(input, "path")],
       shouldReportRelatedFiles: false,
     },
   ],
   [
     "write",
     {
-      findEditedFiles: ({ input, result }) => [getToolField(result.output, "target") ?? getToolField(input, "path")],
+      findEditedFiles: ({ input, result }) => [
+        findToolString(result.output, "target") ?? findToolString(input, "path"),
+      ],
       shouldReportRelatedFiles: true,
     },
   ],
@@ -51,13 +54,14 @@ export const edit: HookDefinition = {
   },
 };
 
-function findFilesEditedByPatch(metadata: unknown): Array<unknown> {
-  const files = getToolField(metadata, "files");
-  if (!Array.isArray(files)) {
-    return [];
-  }
-
-  return files.filter((file) => getToolField(file, "status") !== "deleted").map((file) => getToolField(file, "file"));
+function findFilesEditedByPatch(metadata: unknown): Array<string | undefined> {
+  const field = isJsonObject(metadata) ? metadata.files : undefined;
+  const files: ReadonlyArray<unknown> = Array.isArray(field) ? field : [];
+  return files
+    .values()
+    .filter((file) => findToolString(file, "status") !== "deleted")
+    .map((file) => findToolString(file, "file"))
+    .toArray();
 }
 
 function buildToolResultContent<C>(

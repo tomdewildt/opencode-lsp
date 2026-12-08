@@ -6,7 +6,7 @@ import { isJsonObject } from "../utils.ts";
 export interface HookDefinition {
   name: string;
   toolNames: ReadonlyArray<string>;
-  findFiles(event: OpencodeToolEvent): Array<unknown>;
+  findFiles(event: OpencodeToolEvent): Array<string | undefined>;
   sendRequest(
     files: Array<string>,
     event: OpencodeToolEvent,
@@ -16,7 +16,7 @@ export interface HookDefinition {
   ): Promise<void>;
 }
 
-// oxlint-disable-next-line quality/no-unknown-returns
-export function getToolField(toolData: unknown, key: string): unknown {
-  return isJsonObject(toolData) ? toolData[key] : undefined;
+export function findToolString(toolData: unknown, key: string): string | undefined {
+  const value = isJsonObject(toolData) ? toolData[key] : undefined;
+  return typeof value === "string" ? value : undefined;
 }

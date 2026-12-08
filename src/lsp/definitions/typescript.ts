@@ -4,7 +4,6 @@ import type { LspServerDefinition } from "../types.ts";
 
 const TYPESCRIPT_EXTENSIONS = [".ts", ".tsx", ".js", ".jsx", ".mjs", ".cjs", ".mts", ".cts"];
 const TYPESCRIPT_WORKSPACE_FILES = ["package-lock.json", "bun.lockb", "bun.lock", "pnpm-lock.yaml", "yarn.lock"];
-const TYPESCRIPT_NOT_INSTALLED_REASON = "typescript not installed in project";
 
 export const typescript: LspServerDefinition = {
   id: "typescript",
@@ -13,20 +12,17 @@ export const typescript: LspServerDefinition = {
     workspaceFinder.findWorkspaceDirectoryForFile(file, TYPESCRIPT_WORKSPACE_FILES),
   async findLaunchConfig(workspaceDirectory, binaryFinder) {
     const manifest = await binaryFinder.findNodeModule(workspaceDirectory, path.join("typescript", "package.json"));
-    if (!manifest) {
-      return { status: "unavailable", reason: TYPESCRIPT_NOT_INSTALLED_REASON };
-    }
 
     // TypeScript 7 is the native compiler: it ships its own language server and no tsserver.js.
-    const { version } = (await Bun.file(manifest).json()) as { version?: string };
-    if (Number.parseInt(version ?? "", 10) >= 7) {
+    const { version } = manifest ? ((await Bun.file(manifest).json()) as { version?: string }) : {};
+    if (manifest && Number.parseInt(version ?? "", 10) >= 7) {
       const tsc = path.join(path.dirname(manifest), "bin", "tsc");
       return { status: "ok", process: { command: [tsc, "--lsp", "--stdio"] }, protocol: {} };
     }
 
-    const tsserver = path.join(path.dirname(manifest), "lib", "tsserver.js");
-    if (!(await Bun.file(tsserver).exists())) {
-      return { status: "unavailable", reason: TYPESCRIPT_NOT_INSTALLED_REASON };
+    const tsserver = manifest && path.join(path.dirname(manifest), "lib", "tsserver.js");
+    if (!tsserver || !(await Bun.file(tsserver).exists())) {
+      return { status: "unavailable", reason: "typescript not installed in project" };
     }
 
     return binaryFinder.findLaunchConfig("typescript-language-server", workspaceDirectory, ["--stdio"], {

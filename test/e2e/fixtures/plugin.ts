@@ -1,10 +1,13 @@
 import { TextDocument } from "vscode-languageserver-textdocument";
 
 import { DEFAULT_SERVER_DEFINITIONS } from "../../../src/lsp/registry.ts";
+import type { OpencodeLspServerOverride } from "../../../src/options.ts";
 import plugin from "../../../src/server.ts";
 import type { ToolInput } from "../../../src/tools/tool.ts";
 import type { OpencodeTool } from "../../../src/types.ts";
-import { buildFakeToolApi, FAKE_TOOL_CONTEXT } from "../../fixtures/tool-api.ts";
+import { FakeOpencodePermission } from "../../fixtures/permission.ts";
+import { FakeOpencodeRpcApi } from "../../fixtures/rpc-api.ts";
+import { FAKE_TOOL_CONTEXT, FakeOpencodeToolApi } from "../../fixtures/tool-api.ts";
 
 export interface TestCase {
   testName: string;
@@ -16,8 +19,7 @@ export interface TestCase {
   symbolName?: string;
   isSymbolLookupByPosition?: boolean;
   nodeModulesDirectory?: string;
-  // oxlint-disable-next-line quality/no-unsafe-dictionary-type
-  pluginOptions?: { servers?: Record<string, object> };
+  pluginOptions?: { servers?: Record<string, OpencodeLspServerOverride> };
 }
 
 const DIAGNOSTICS_TIMEOUT_MS = 30_000;
@@ -37,21 +39,18 @@ function buildPluginOptions({ serverID, pluginOptions }: TestCase) {
 }
 
 export async function startPlugin(testCase: TestCase, projectDirectory: string) {
-  const { toolApi, sendHookEvent, getRegisteredTools } = buildFakeToolApi();
-  const rpcApi = {
-    register: async () => ({ events: { emit: async () => undefined }, dispose: async () => undefined }),
-  };
+  const api = new FakeOpencodeToolApi();
   const cleanup = await plugin.setup({
     location: { directory: projectDirectory },
     options: buildPluginOptions(testCase),
-    permission: {},
-    rpc: rpcApi,
-    tool: toolApi,
-  } as never);
+    permission: new FakeOpencodePermission().getApi(),
+    rpc: new FakeOpencodeRpcApi().getApi(),
+    tool: api.getApi(),
+  } as unknown as Parameters<typeof plugin.setup>[0]);
   if (cleanup) {
     PLUGIN_CLEANUPS.push(cleanup);
   }
-  return { sendHookEvent, getRegisteredTools };
+  return { sendHookEvent: api.sendHookEvent, registeredTools: api.registeredTools };
 }
 
 // Returns undefined when the server does not support the request, so the case skips what its server can't do.

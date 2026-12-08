@@ -1,33 +1,46 @@
-import type { OpencodeTool, OpencodeToolApi } from "../../src/types.ts";
+import type {
+  OpencodeTool,
+  OpencodeToolApi,
+  OpencodeToolContext,
+  OpencodeToolEvent,
+  OpencodeToolResult,
+} from "../../src/types.ts";
 
-export const FAKE_TOOL_CONTEXT = { sessionID: "session", agent: "agent", messageID: "message", id: "call" } as never;
+export const FAKE_TOOL_CONTEXT = {
+  sessionID: "session",
+  agent: "agent",
+  messageID: "message",
+  id: "call",
+} as OpencodeToolContext;
 
-interface FakeToolCallEvent {
-  status: string;
-  tool: string;
-  input: unknown;
-  result: { output: unknown; content: string; metadata?: unknown };
-}
+type FakeToolHook = (event: OpencodeToolEvent) => Promise<void> | void;
+type FakeToolEditor = { add: (tool: OpencodeTool) => void };
 
-export function buildFakeToolApi() {
-  let registeredHook: ((event: FakeToolCallEvent) => Promise<void> | void) | undefined;
-  const registeredTools: Array<OpencodeTool> = [];
-  const toolApi = {
-    hook: async (_name: string, handler: (event: FakeToolCallEvent) => Promise<void> | void) => {
-      registeredHook = handler;
-      return { dispose: async () => undefined };
-    },
-    transform: async (edit: (editor: { add: (tool: OpencodeTool) => void }) => void) => {
-      edit({ add: (tool) => registeredTools.push(tool) });
-      return { dispose: async () => undefined };
-    },
-  } as unknown as OpencodeToolApi;
+export class FakeOpencodeToolApi {
+  readonly registeredTools: Array<OpencodeTool> = [];
+  #hook: FakeToolHook | undefined;
 
-  const sendHookEvent = async (event: Omit<FakeToolCallEvent, "status">, status = "completed"): Promise<string> => {
-    const toolEvent = { status, ...event };
-    await registeredHook?.(toolEvent);
+  // The registries take the derived opencode type; this fake covers every member they call.
+  getApi(): OpencodeToolApi {
+    return this as unknown as OpencodeToolApi;
+  }
+
+  async hook(_name: "execute.after", hook: FakeToolHook): Promise<{ dispose: () => Promise<void> }> {
+    this.#hook = hook;
+    return { dispose: async () => undefined };
+  }
+
+  async transform(edit: (editor: FakeToolEditor) => void): Promise<{ dispose: () => Promise<void> }> {
+    edit({ add: (tool) => this.registeredTools.push(tool) });
+    return { dispose: async () => undefined };
+  }
+
+  readonly sendHookEvent = async (
+    event: Pick<OpencodeToolEvent, "tool" | "input" | "result">,
+    status: "completed" | "error" = "completed",
+  ): Promise<OpencodeToolResult["content"]> => {
+    const toolEvent = { ...FAKE_TOOL_CONTEXT, status, ...event } as OpencodeToolEvent;
+    await this.#hook?.(toolEvent);
     return toolEvent.result.content;
   };
-
-  return { toolApi, sendHookEvent, getRegisteredTools: () => registeredTools };
 }

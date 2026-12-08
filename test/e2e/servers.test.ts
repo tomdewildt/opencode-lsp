@@ -143,14 +143,12 @@ describe("language servers", () => {
       `${testCase.testName} reports diagnostics and answers requests${skippedNote}`,
       async () => {
         // Arrange
-        const { sendHookEvent, getRegisteredTools } = await startPlugin(testCase, projectDirectory);
+        const { sendHookEvent, registeredTools } = await startPlugin(testCase, projectDirectory);
 
         // Act
-        const reportText = await sendHookEvent({
-          tool: "edit",
-          input: { path: file },
-          result: { output: {}, content: "" },
-        });
+        const reportText = String(
+          await sendHookEvent({ tool: "edit", input: { path: file }, result: { output: {}, content: "" } }),
+        );
 
         // Assert
         expect(reportText).not.toContain("are incomplete");
@@ -162,9 +160,8 @@ describe("language servers", () => {
         }
 
         // Act
-        const tools = getRegisteredTools();
-        const hoverText = await sendHoverRequest(testCase, file, tools);
-        const documentSymbolsText = await sendToolRequest("lsp_document_symbols", { path: file }, tools);
+        const hoverText = await sendHoverRequest(testCase, file, registeredTools);
+        const documentSymbolsText = await sendToolRequest("lsp_document_symbols", { path: file }, registeredTools);
 
         // Assert
         if (hoverText !== undefined) {

@@ -1,5 +1,6 @@
 import { LspManager } from "../../src/lsp/manager.ts";
 import { LspServerRegistry } from "../../src/lsp/registry.ts";
+import type { LspServerStatus } from "../../src/lsp/types.ts";
 import { LspWorkspaceFinder } from "../../src/lsp/workspace.ts";
 import { parseOptions } from "../../src/options.ts";
 import { FakeLspClientStarter } from "./client.ts";
@@ -7,6 +8,28 @@ import { writeFakeProject } from "./project.ts";
 import { buildFakeServerDefinition } from "./server.ts";
 
 const FAKE_MANAGERS: Array<LspManager> = [];
+
+export class FakeLspManager {
+  serverStatuses: Array<LspServerStatus> = [];
+  readonly #statusListeners: Array<() => void> = [];
+
+  // The snapshot registration takes the concrete manager; this fake covers every member it calls.
+  getManager(): LspManager {
+    return this as unknown as LspManager;
+  }
+
+  getServerStatuses(): Array<LspServerStatus> {
+    return this.serverStatuses;
+  }
+
+  addServerStatusListener(listener: () => void): void {
+    this.#statusListeners.push(listener);
+  }
+
+  recordStatusChange(): void {
+    this.#statusListeners.forEach((listener) => listener());
+  }
+}
 
 // Each package with a package.json is its own workspace.
 export async function buildFakeManager(serverIDs: Array<string> = ["alpha"]) {

@@ -6,7 +6,7 @@ import { type Diagnostic, DiagnosticSeverity, type ServerCapabilities } from "vs
 import { LspSymbolQuery, type LspWorkspaceSymbol } from "../lsp/symbols.ts";
 import type { DiagnosedFile, ServerFailure, ToolRequestResult } from "../service.ts";
 import type { OpencodeToolResult } from "../types.ts";
-import { WORKSPACE_SYMBOLS_TOOL_NAME } from "./tool.ts";
+import { WORKSPACE_SYMBOLS_TOOL_NAME } from "./definitions/workspace-symbols.ts";
 
 const LABEL_BY_SEVERITY: Readonly<Record<DiagnosticSeverity, string>> = {
   [DiagnosticSeverity.Error]: "ERROR",

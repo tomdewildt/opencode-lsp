@@ -2,9 +2,11 @@ import { SymbolKind, WorkspaceSymbolRequest } from "vscode-languageserver-protoc
 
 import type { LspWorkspaceSymbol } from "../../lsp/symbols.ts";
 import { formatToolError, formatToolResult } from "../format.ts";
-import { type ToolDefinition, WORKSPACE_SYMBOLS_TOOL_NAME } from "../tool.ts";
+import type { ToolDefinition } from "../tool.ts";
 
 const DEFAULT_WORKSPACE_SYMBOLS_LIMIT = 10;
+
+export const WORKSPACE_SYMBOLS_TOOL_NAME = "lsp_workspace_symbols";
 
 // Servers also return fields, properties, parameters and the like. These kinds are listed first, so the first page
 // holds the declarations a query is usually after.

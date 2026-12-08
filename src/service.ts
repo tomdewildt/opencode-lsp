@@ -194,9 +194,11 @@ export class OpencodeLspService {
   ): Array<RelatedFile> {
     const diagnosedUris = new Set(diagnosedFiles.map((file) => pathToFileURL(file).href));
 
-    return [...relatedFilesByUri]
+    return relatedFilesByUri
+      .entries()
       .filter(([uri]) => !diagnosedUris.has(uri))
-      .map(([uri, diagnostics]) => ({ file: fileURLToPath(uri), ...diagnostics }));
+      .map(([uri, diagnostics]) => ({ file: fileURLToPath(uri), ...diagnostics }))
+      .toArray();
   }
 
   #buildServerFailure(result: Exclude<LspServerResult<unknown>, { status: "ok" }>): ServerFailure {

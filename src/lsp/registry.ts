@@ -93,11 +93,13 @@ export class LspServerRegistry {
     const replacedServerIDs = new Set(enabledDefinitions.flatMap((definition) => definition.replacesServerIDs ?? []));
 
     return enabledDefinitions
+      .values()
       .filter((definition) => !replacedServerIDs.has(definition.id))
       .map((definition) => {
         const override = options.servers[definition.id];
         return override ? this.#buildOverriddenDefinition(definition, override) : definition;
-      });
+      })
+      .toArray();
   }
 
   #buildOverriddenDefinition(

@@ -53,12 +53,14 @@ function buildChangedRelatedFiles(
   severity: DiagnosticSeverity,
 ): Array<ReportedFile> {
   return files
+    .values()
     .filter((file) => hasReportedDiagnosticsChanged(file, severity))
     .map(({ file, currentDiagnostics }) => ({
       file,
       diagnostics: getReportedDiagnostics(currentDiagnostics, severity),
     }))
-    .filter(({ diagnostics }) => diagnostics.length > 0);
+    .filter(({ diagnostics }) => diagnostics.length > 0)
+    .toArray();
 }
 
 function formatDiagnosedFileSections(

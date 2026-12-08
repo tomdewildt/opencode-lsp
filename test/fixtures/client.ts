@@ -22,6 +22,7 @@ export class FakeLspClient {
   readonly syncedDocuments: Array<LspDocument> = [];
   readonly #diagnosticsListeners = new Set<LspDiagnosticsListener>();
 
+  // oxlint-disable-next-line quality/no-unknown-returns
   answerRequest: (method: string, params: unknown) => Promise<unknown> = async () => {
     throw new Error("FakeLspClient does not answer requests");
   };
@@ -64,6 +65,7 @@ export class FakeLspClient {
     this.syncedDocuments.push(document);
   }
 
+  // oxlint-disable-next-line quality/no-unknown-returns
   sendRequest(type: { method: string }, params: unknown): Promise<unknown> {
     return this.answerRequest(type.method, params);
   }

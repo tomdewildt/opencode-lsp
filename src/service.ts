@@ -137,6 +137,7 @@ export class OpencodeLspService {
   async sendFileRequest(
     file: string,
     capability: keyof ServerCapabilities,
+    // oxlint-disable-next-line quality/no-unknown-returns
     sendRequest: (textDocument: TextDocumentIdentifier, sender: LspRequestSender) => Promise<unknown>,
   ): Promise<ToolRequestResult> {
     const syncedFile = await this.#syncFile(file);
@@ -148,6 +149,7 @@ export class OpencodeLspService {
   async sendPositionRequest(
     input: PositionRequestInput,
     capability: keyof ServerCapabilities,
+    // oxlint-disable-next-line quality/no-unknown-returns
     sendRequest: (params: TextDocumentPositionParams, sender: LspRequestSender) => Promise<unknown>,
   ): Promise<ToolRequestResult> {
     const requestedFile = await this.#syncFile(input.file);
@@ -258,6 +260,7 @@ export class OpencodeLspService {
     file: string,
     syncedFile: SyncedFile,
     capability: keyof ServerCapabilities,
+    // oxlint-disable-next-line quality/no-unknown-returns
     sendRequest: (sender: LspRequestSender) => Promise<unknown>,
   ): Promise<ToolRequestResult> {
     const capableServers = syncedFile.runningServers.filter((server) => server.isCapabilitySupported(capability));

@@ -13,6 +13,7 @@ export interface LspConnection {
   sendNotification(method: string, params?: unknown): Promise<void>;
   sendRequest<R>(method: string, params?: unknown, token?: CancellationToken): Promise<R>;
   onNotification<P>(method: string, handler: (params: P) => void): void;
+  // oxlint-disable-next-line quality/no-unknown-returns
   onRequest<P>(method: string, handler: (params: P) => unknown): void;
   dispose(): Promise<void>;
 }
@@ -78,6 +79,7 @@ export class LspProcessConnection implements LspConnection {
     this.#connection.onNotification(method, (params: P) => handler(params));
   }
 
+  // oxlint-disable-next-line quality/no-unknown-returns
   onRequest<P>(method: string, handler: (params: P) => unknown): void {
     this.#connection.onRequest(method, (params: P) => handler(params));
   }

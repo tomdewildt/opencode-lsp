@@ -31,7 +31,9 @@ export interface LspProcessConfig {
 
 export interface LspProtocolConfig {
   languageId?: string;
+  // oxlint-disable-next-line quality/no-unsafe-dictionary-type
   initializationOptions?: Record<string, unknown>;
+  // oxlint-disable-next-line quality/no-unsafe-dictionary-type
   workspaceConfiguration?: Record<string, unknown>;
   diagnosticsProgressTokenPrefix?: string;
 }

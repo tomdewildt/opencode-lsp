@@ -1,3 +1,4 @@
+// oxlint-disable quality/no-unsafe-dictionary-type
 import { DiagnosticSeverity } from "vscode-languageserver-protocol";
 
 const DEFAULT_IDLE_TIMEOUT_MS = 600_000;

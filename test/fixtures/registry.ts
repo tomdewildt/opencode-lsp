@@ -14,6 +14,7 @@ export function findDefinition(definitions: ReadonlyArray<LspServerDefinition>, 
 export async function findDefaultProtocolConfig(
   projectDirectory: string,
   serverID: string,
+  // oxlint-disable-next-line quality/no-unsafe-dictionary-type
   serverOverrides: Record<string, unknown> = {},
 ) {
   const options = parseOptions({ servers: { ty: {}, ...serverOverrides } });

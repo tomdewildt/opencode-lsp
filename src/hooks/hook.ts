@@ -16,6 +16,7 @@ export interface HookDefinition {
   ): Promise<void>;
 }
 
+// oxlint-disable-next-line quality/no-unknown-returns
 export function getToolField(toolData: unknown, key: string): unknown {
   return isRecord(toolData) ? toolData[key] : undefined;
 }

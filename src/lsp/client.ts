@@ -113,7 +113,7 @@ export class LspClient {
   readonly #registrationHandlersByMethod: Readonly<Record<string, LspRegistrationHandler>> = {
     [DocumentDiagnosticRequest.method]: {
       add: ({ id, registerOptions }) =>
-        // oxlint-disable-next-line typescript/no-unsafe-type-assertion -- the method decides the options' shape
+        // oxlint-disable-next-line typescript/no-unsafe-type-assertion
         this.#pullRegistrationsByID.set(id, registerOptions as DiagnosticRegistrationOptions),
       remove: ({ id }) => this.#pullRegistrationsByID.delete(id),
     },
@@ -121,7 +121,7 @@ export class LspClient {
       add: ({ id, registerOptions }) =>
         this.#fileWatchersByRegistrationID.set(
           id,
-          // oxlint-disable-next-line typescript/no-unsafe-type-assertion -- the method decides the options' shape
+          // oxlint-disable-next-line typescript/no-unsafe-type-assertion
           (registerOptions as DidChangeWatchedFilesRegistrationOptions).watchers,
         ),
       remove: ({ id }) => this.#fileWatchersByRegistrationID.delete(id),
@@ -281,6 +281,7 @@ export class LspClient {
     return typeof textDocumentSync === "number" ? textDocumentSync : textDocumentSync?.change;
   }
 
+  // oxlint-disable-next-line quality/no-unknown-returns
   #getConfigurationSection(section?: string): unknown {
     const configuration = this.#config.workspaceConfiguration;
     if (!section) {

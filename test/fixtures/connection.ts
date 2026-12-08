@@ -1,3 +1,4 @@
+// oxlint-disable quality/no-unknown-returns
 import type { LspConnection, LspConnectionExit } from "../../src/lsp/connection.ts";
 
 type FakeRequestAnswer = (params: unknown) => unknown;

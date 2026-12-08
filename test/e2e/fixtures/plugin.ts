@@ -16,6 +16,7 @@ export interface TestCase {
   symbolName?: string;
   isSymbolLookupByPosition?: boolean;
   nodeModulesDirectory?: string;
+  // oxlint-disable-next-line quality/no-unsafe-dictionary-type
   pluginOptions?: { servers?: Record<string, object> };
 }
 

@@ -1,7 +1,7 @@
 // oxlint-disable quality/no-unsafe-dictionary-type
 import { DiagnosticSeverity } from "vscode-languageserver-protocol";
 
-import { isJsonObject } from "./json.ts";
+import { isJsonObject } from "./utils.ts";
 
 const DEFAULT_IDLE_TIMEOUT_MS = 600_000;
 const DEFAULT_DIAGNOSTICS_TIMEOUT_MS = 5000;

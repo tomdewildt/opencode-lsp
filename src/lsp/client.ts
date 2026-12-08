@@ -47,7 +47,7 @@ import {
 } from "vscode-languageserver-protocol";
 import { TextDocument } from "vscode-languageserver-textdocument";
 
-import { isJsonObject } from "../json.ts";
+import { isJsonObject } from "../utils.ts";
 import type { LspConnection } from "./connection.ts";
 import type { LspSettleRequest } from "./diagnostics.ts";
 import { DEFAULT_PULL_IDENTIFIER, LspDiagnostics, LspServerActivity } from "./diagnostics.ts";

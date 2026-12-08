@@ -1,9 +1,9 @@
 import type { Plugin } from "@opencode/plugin/tui";
 import { Show } from "solid-js";
 
-import { isJsonObject } from "../json.ts";
 import type { LspServerState } from "../lsp/types.ts";
 import type { OpencodeTheme } from "../types.ts";
+import { isJsonObject } from "../utils.ts";
 import { EMPTY_OPENCODE_LSP_PLUGIN_SNAPSHOT, OpencodeLspRpc } from "./rpc.ts";
 import type { OpencodeLspPluginServerSnapshot, OpencodeLspPluginSnapshot } from "./rpc.ts";
 

@@ -1,6 +1,5 @@
 import path from "node:path";
 
-import { isJsonObject } from "../json.ts";
 import type { OpencodeLspOptions } from "../options.ts";
 import type { OpencodeLspService } from "../service.ts";
 import type {
@@ -10,6 +9,7 @@ import type {
   OpencodeToolContext,
   OpencodeToolResult,
 } from "../types.ts";
+import { isJsonObject } from "../utils.ts";
 import { callHierarchy } from "./definitions/call-hierarchy.ts";
 import { definition } from "./definitions/definition.ts";
 import { diagnostics } from "./definitions/diagnostics.ts";

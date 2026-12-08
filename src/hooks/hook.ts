@@ -1,7 +1,7 @@
-import { isJsonObject } from "../json.ts";
 import type { OpencodeLspOptions } from "../options.ts";
 import type { OpencodeLspService } from "../service.ts";
 import type { OpencodeToolEvent } from "../types.ts";
+import { isJsonObject } from "../utils.ts";
 
 export interface HookDefinition {
   name: string;

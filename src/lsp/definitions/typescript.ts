@@ -1,6 +1,6 @@
 import path from "node:path";
 
-import { isJsonObject } from "../../json.ts";
+import { isJsonObject } from "../../utils.ts";
 import type { LspServerDefinition } from "../types.ts";
 
 const TYPESCRIPT_EXTENSIONS = [".ts", ".tsx", ".js", ".jsx", ".mjs", ".cjs", ".mts", ".cts"];

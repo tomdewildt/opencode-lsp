@@ -20,12 +20,12 @@ describe("registerTools", () => {
     // Assert
     const [hoverTool, documentSymbolsTool] = getRegisteredTools();
     expect(getRegisteredTools().map(({ name }) => name)).toEqual(["lsp_hover", "lsp_document_symbols"]);
-    expect(hoverTool!.description).toContain("or `symbol` to look the symbol up by name.");
-    expect(documentSymbolsTool!.description).not.toContain("`symbol`");
-    expect(documentSymbolsTool!.description).toEndWith(
+    expect(hoverTool.description).toContain("or `symbol` to look the symbol up by name.");
+    expect(documentSymbolsTool.description).not.toContain("`symbol`");
+    expect(documentSymbolsTool.description).toEndWith(
       "An error is returned when no language server handles the file type.",
     );
-    expect(hoverTool!.options).toEqual({ codemode: false, permission: "lsp" });
+    expect(hoverTool.options).toEqual({ codemode: false, permission: "lsp" });
   });
 
   it("skips the tools that are disabled in the options", async () => {
@@ -42,7 +42,7 @@ describe("registerTools", () => {
 
   it("asks for the lsp permission with the tool and file", async () => {
     // Arrange
-    const permissionRequests: unknown[] = [];
+    const permissionRequests: Array<unknown> = [];
     const permission = { assert: async (request: unknown) => void permissionRequests.push(request) };
     const { projectDirectory, sendToolRequest } = await registerFakeTools({ permission });
 

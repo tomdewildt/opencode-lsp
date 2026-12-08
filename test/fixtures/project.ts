@@ -14,7 +14,7 @@ export async function writeFakeProject(contentByPath: Record<string, string>): P
   return projectDirectory;
 }
 
-export async function writeFakeBinaryProject(binaryPaths: readonly string[], content = ""): Promise<string> {
+export async function writeFakeBinaryProject(binaryPaths: ReadonlyArray<string>, content = ""): Promise<string> {
   const projectDirectory = await writeFakeProject(
     Object.fromEntries(binaryPaths.map((binaryPath) => [binaryPath, content])),
   );

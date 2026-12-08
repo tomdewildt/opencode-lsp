@@ -5,14 +5,14 @@ import type { LspServerStatus } from "../../src/lsp/types.ts";
 import { registerSnapshot } from "../../src/tui/snapshot.ts";
 
 class FakeLspManager {
-  serverStatuses: LspServerStatus[] = [];
-  readonly #statusListeners: (() => void)[] = [];
+  serverStatuses: Array<LspServerStatus> = [];
+  readonly #statusListeners: Array<() => void> = [];
 
   getManager(): LspManager {
     return this as unknown as LspManager;
   }
 
-  getServerStatuses(): LspServerStatus[] {
+  getServerStatuses(): Array<LspServerStatus> {
     return this.serverStatuses;
   }
 
@@ -26,9 +26,11 @@ class FakeLspManager {
 }
 
 function buildFakeRpcApi() {
-  const emittedSnapshots: unknown[] = [];
-  let answerSnapshot = async (): Promise<unknown> => undefined;
+  const emittedSnapshots: Array<unknown> = [];
+  // oxlint-disable-next-line quality/no-unknown-returns
+  let answerSnapshot: (() => Promise<unknown>) | undefined;
   const rpcApi = {
+    // oxlint-disable-next-line quality/no-unknown-returns
     register: async (_rpc: unknown, handlers: { snapshot: () => Promise<unknown> }) => {
       answerSnapshot = handlers.snapshot;
       return {
@@ -37,7 +39,7 @@ function buildFakeRpcApi() {
       };
     },
   };
-  return { rpcApi: rpcApi as never, emittedSnapshots, sendSnapshotRequest: () => answerSnapshot() };
+  return { rpcApi: rpcApi as never, emittedSnapshots, sendSnapshotRequest: () => answerSnapshot?.() };
 }
 
 describe("registerSnapshot", () => {

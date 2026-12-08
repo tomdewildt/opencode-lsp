@@ -6,7 +6,7 @@ import { E2E_DIRECTORY } from "../environment.ts";
 
 interface InstallStep {
   label: string;
-  requiredCommands: string[];
+  requiredCommands: Array<string>;
   binaryName?: string;
   install: () => Promise<void>;
 }
@@ -51,7 +51,7 @@ const NODE_PACKAGE_VERSIONS = {
 const LEGACY_NODE_PACKAGE_VERSIONS = { typescript: "^5" };
 const PYTHON_PACKAGES = ["ty", "ruff", "ansible-core", "ansible-lint"];
 
-const INSTALL_STEPS: InstallStep[] = [
+const INSTALL_STEPS: Array<InstallStep> = [
   {
     label: "node servers",
     requiredCommands: ["npm"],
@@ -118,7 +118,7 @@ async function runInstallStep(step: InstallStep): Promise<void> {
   }
 }
 
-async function runCommand(command: string[], options: CommandOptions = {}): Promise<void> {
+async function runCommand(command: Array<string>, options: CommandOptions = {}): Promise<void> {
   const subprocess = Bun.spawn(command, {
     cwd: options.workingDirectory,
     env: { ...process.env, ...CACHE_ENVIRONMENT, ...options.environment },
@@ -162,7 +162,7 @@ async function findTerraformLsReleaseUrl(): Promise<string> {
     throw new Error(`terraform-ls release lookup returned ${response.status}`);
   }
 
-  const latestRelease = (await response.json()) as { builds: { os: string; arch: string; url: string }[] };
+  const latestRelease = (await response.json()) as { builds: Array<{ os: string; arch: string; url: string }> };
   const platformBuild = latestRelease.builds.find(
     (build) => build.os === RELEASE_PLATFORM && build.arch === RELEASE_ARCHITECTURE,
   );

@@ -2,12 +2,12 @@ import {
   createProtocolConnection,
   ExitNotification,
   InitializeRequest,
-  type InitializeResult,
   ShutdownRequest,
   StreamMessageReader,
   StreamMessageWriter,
   TextDocumentSyncKind,
 } from "vscode-languageserver-protocol/node";
+import type { InitializeResult } from "vscode-languageserver-protocol/node";
 
 /**
  * - `answer`: answers initialize and shutdown, exits on the exit notification

@@ -1,7 +1,8 @@
 import { CallHierarchyIncomingCallsRequest } from "vscode-languageserver-protocol";
 
 import { formatToolError, formatToolResult } from "../format.ts";
-import { findCallHierarchyItem, type ToolDefinition, parsePositionInput, POSITION_INPUT } from "../tool.ts";
+import { findCallHierarchyItem, parsePositionInput, POSITION_INPUT } from "../tool.ts";
+import type { ToolDefinition } from "../tool.ts";
 
 export const incomingCalls: ToolDefinition = {
   name: "lsp_incoming_calls",

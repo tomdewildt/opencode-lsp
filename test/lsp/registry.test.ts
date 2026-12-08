@@ -8,7 +8,7 @@ import { LspWorkspaceFinder } from "../../src/lsp/workspace.ts";
 import { parseOptions } from "../../src/options.ts";
 import { writeFakeProject } from "../fixtures/project.ts";
 import { findDefaultProtocolConfig, findDefinition, getServerIDs } from "../fixtures/registry.ts";
-import { writeFakeServerBinDirectory, FAKE_SERVER_DEFINITIONS } from "../fixtures/server.ts";
+import { FAKE_SERVER_DEFINITIONS, writeFakeServerBinDirectory } from "../fixtures/server.ts";
 
 describe("LspServerRegistry", () => {
   it("leaves servers that are disabled by default off", () => {
@@ -137,7 +137,7 @@ describe("DEFAULT_SERVER_DEFINITIONS", () => {
     // Assert
     for (const definition of DEFAULT_SERVER_DEFINITIONS) {
       for (const extension of definition.extensions === "all" ? [] : definition.extensions) {
-        expect(LANGUAGE_IDS[extension], `${definition.id} ${extension}`).toBeDefined();
+        expect(LANGUAGE_IDS.get(extension), `${definition.id} ${extension}`).toBeDefined();
       }
     }
   });

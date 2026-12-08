@@ -1,10 +1,5 @@
-import {
-  type Diagnostic,
-  type DocumentDiagnosticReport,
-  DocumentDiagnosticReportKind,
-  type DocumentUri,
-  type ProgressToken,
-} from "vscode-languageserver-protocol";
+import { DocumentDiagnosticReportKind } from "vscode-languageserver-protocol";
+import type { Diagnostic, DocumentDiagnosticReport, DocumentUri, ProgressToken } from "vscode-languageserver-protocol";
 
 export const DEFAULT_PULL_IDENTIFIER = "";
 
@@ -20,13 +15,13 @@ export interface LspSettleRequest {
 }
 
 interface LspPushResult {
-  diagnostics: Diagnostic[];
+  diagnostics: Array<Diagnostic>;
   version?: number;
   receivedAt: number;
 }
 
 interface LspPullResult {
-  diagnostics: Diagnostic[];
+  diagnostics: Array<Diagnostic>;
   fullRequestedAt: number;
   answeredRequestedAt: number;
 }
@@ -40,13 +35,13 @@ export class LspDiagnostics {
   readonly #pushesByUri = new Map<DocumentUri, LspPushResult>();
   readonly #pullsByUri = new Map<DocumentUri, Map<string, LspPullResult>>();
 
-  getDiagnosticsForUri(uri: DocumentUri): Diagnostic[] {
+  getDiagnosticsForUri(uri: DocumentUri): Array<Diagnostic> {
     const pushedDiagnostics = this.#pushesByUri.get(uri)?.diagnostics ?? [];
     const pulledDiagnostics = this.#getPullsForUri(uri).flatMap((pull) => pull.diagnostics);
     return LspDiagnostics.buildUniqueDiagnostics([...pushedDiagnostics, ...pulledDiagnostics]);
   }
 
-  static buildUniqueDiagnostics(diagnostics: readonly Diagnostic[]): Diagnostic[] {
+  static buildUniqueDiagnostics(diagnostics: ReadonlyArray<Diagnostic>): Array<Diagnostic> {
     const keys = new Set<string>();
 
     return diagnostics.filter((diagnostic) => {
@@ -88,7 +83,7 @@ export class LspDiagnostics {
     return this.#isPullFinal(request, activity) || this.#isPushFinal(request, now);
   }
 
-  recordPush(uri: DocumentUri, diagnostics: Diagnostic[], version: number | undefined, now: number): void {
+  recordPush(uri: DocumentUri, diagnostics: Array<Diagnostic>, version: number | undefined, now: number): void {
     this.#pushesByUri.set(uri, { diagnostics, version, receivedAt: now });
   }
 
@@ -117,7 +112,7 @@ export class LspDiagnostics {
     this.#pullsByUri.delete(uri);
   }
 
-  #getPullsForUri(uri: DocumentUri): LspPullResult[] {
+  #getPullsForUri(uri: DocumentUri): Array<LspPullResult> {
     const pulls = this.#pullsByUri.get(uri);
     if (!pulls) {
       return [];
@@ -166,7 +161,7 @@ export class LspDiagnostics {
 
 export class LspServerActivity {
   readonly #progressBeganAtByToken = new Map<string, number>();
-  readonly #completedProgress: LspCompletedProgress[] = [];
+  readonly #completedProgress: Array<LspCompletedProgress> = [];
 
   lastWorkEndedAt = Number.NEGATIVE_INFINITY;
   #isReportedBusy = false;

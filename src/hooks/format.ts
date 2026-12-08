@@ -19,7 +19,7 @@ const MAX_REPORTED_RELATED_FILE_DIAGNOSTICS = 30;
 
 interface ReportedFile {
   file: string;
-  diagnostics: Diagnostic[];
+  diagnostics: Array<Diagnostic>;
 }
 
 export function formatDiagnosticsReport(
@@ -43,19 +43,24 @@ function hasReportedDiagnosticsChanged(
   { previousDiagnostics, currentDiagnostics }: RelatedFile,
   severity: DiagnosticSeverity,
 ): boolean {
-  const formatSignature = (diagnostics: readonly Diagnostic[]) =>
+  const formatSignature = (diagnostics: ReadonlyArray<Diagnostic>) =>
     getReportedDiagnostics(diagnostics, severity).map(formatDiagnostic).sort().join("\n");
   return formatSignature(previousDiagnostics) !== formatSignature(currentDiagnostics);
 }
 
-function buildChangedRelatedFiles(files: readonly RelatedFile[], severity: DiagnosticSeverity): ReportedFile[] {
+function buildChangedRelatedFiles(
+  files: ReadonlyArray<RelatedFile>,
+  severity: DiagnosticSeverity,
+): Array<ReportedFile> {
   return files
+    .values()
     .filter((file) => hasReportedDiagnosticsChanged(file, severity))
     .map(({ file, currentDiagnostics }) => ({
       file,
       diagnostics: getReportedDiagnostics(currentDiagnostics, severity),
     }))
-    .filter(({ diagnostics }) => diagnostics.length > 0);
+    .filter(({ diagnostics }) => diagnostics.length > 0)
+    .toArray();
 }
 
 function formatDiagnosedFileSections(
@@ -63,7 +68,7 @@ function formatDiagnosedFileSections(
   label: string,
   heading: string,
   options: OpencodeLspOptions,
-): string[] {
+): Array<string> {
   const notes = diagnosedFile.failedServers.map((failure) => formatIncompleteDiagnosticsNote(label, failure));
 
   const diagnostics = getReportedDiagnostics(diagnosedFile.diagnostics, options.severity);
@@ -87,7 +92,7 @@ function formatHiddenNote(note: string, hint: string, options: OpencodeLspOption
   return `${note} ${hint}`;
 }
 
-function formatHiddenRelatedFilesNote(files: readonly ReportedFile[], options: OpencodeLspOptions): string {
+function formatHiddenRelatedFilesNote(files: ReadonlyArray<ReportedFile>, options: OpencodeLspOptions): string {
   const noun = files.length === 1 ? "file" : "files";
   const list = files.map(({ file, diagnostics }) => `${file} (${diagnostics.length})`).join(", ");
 
@@ -98,8 +103,8 @@ function formatHiddenRelatedFilesNote(files: readonly ReportedFile[], options: O
   );
 }
 
-function formatRelatedFileSections(files: readonly ReportedFile[], options: OpencodeLspOptions): string[] {
-  const sections: string[] = [];
+function formatRelatedFileSections(files: ReadonlyArray<ReportedFile>, options: OpencodeLspOptions): Array<string> {
+  const sections: Array<string> = [];
   let remaining = MAX_REPORTED_RELATED_FILE_DIAGNOSTICS;
   for (const reportedFile of files) {
     if (sections.length === MAX_REPORTED_RELATED_FILES || remaining === 0) {

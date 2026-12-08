@@ -6,7 +6,7 @@ import { FakeOpencodeLspService } from "./service.ts";
 import { buildFakeToolApi, FAKE_TOOL_CONTEXT } from "./tool-api.ts";
 
 interface FakeToolsSetup {
-  definitions?: readonly ToolDefinition[];
+  definitions?: ReadonlyArray<ToolDefinition>;
   permission?: object;
   rawOptions?: object;
 }
@@ -28,12 +28,12 @@ export async function registerFakeTools({
     permission as never,
   );
 
-  const sendToolRequest = async (toolName: string, input: object): Promise<string> => {
+  const sendToolRequest = async (toolName: string, input: unknown): Promise<string> => {
     const tool = getRegisteredTools().find(({ name }) => name === toolName);
     if (!tool) {
       throw new Error(`No tool named ${toolName}`);
     }
-    const result = await tool.execute(input as never, FAKE_TOOL_CONTEXT);
+    const result = await tool.execute(input, FAKE_TOOL_CONTEXT);
     return String(result.content);
   };
 

@@ -1,3 +1,4 @@
+// oxlint-disable quality/no-unknown-returns
 import type { LspConnection, LspConnectionExit } from "../../src/lsp/connection.ts";
 
 type FakeRequestAnswer = (params: unknown) => unknown;
@@ -9,8 +10,8 @@ interface FakeLspMessage {
 
 export class FakeLspConnection implements LspConnection {
   readonly exited: Promise<LspConnectionExit>;
-  readonly sentNotifications: FakeLspMessage[] = [];
-  readonly sentRequests: FakeLspMessage[] = [];
+  readonly sentNotifications: Array<FakeLspMessage> = [];
+  readonly sentRequests: Array<FakeLspMessage> = [];
   readonly #answersByMethod: Map<string, FakeRequestAnswer>;
   readonly #notificationHandlersByMethod = new Map<string, (params: unknown) => void>();
   readonly #requestHandlersByMethod = new Map<string, (params: unknown) => unknown>();
@@ -25,7 +26,7 @@ export class FakeLspConnection implements LspConnection {
     this.#answersByMethod = new Map(Object.entries({ initialize: () => ({ capabilities: {} }), ...answersByMethod }));
   }
 
-  getSentMethods(): string[] {
+  getSentMethods(): Array<string> {
     return this.sentNotifications.map((notification) => notification.method);
   }
 

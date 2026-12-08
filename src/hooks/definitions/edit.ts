@@ -1,33 +1,43 @@
 import type { OpencodeToolEvent } from "../../types.ts";
 import { formatDiagnosticsReport } from "../format.ts";
-import { getToolField, type HookDefinition } from "../hook.ts";
+import { getToolField } from "../hook.ts";
+import type { HookDefinition } from "../hook.ts";
 
 interface EditTool {
-  findEditedFiles: (event: OpencodeToolEvent) => unknown[];
+  findEditedFiles: (event: OpencodeToolEvent) => Array<unknown>;
   shouldReportRelatedFiles: boolean;
 }
 
-const EDIT_TOOLS_BY_NAME: Readonly<Record<string, EditTool>> = {
-  edit: {
-    findEditedFiles: ({ input }) => [getToolField(input, "path")],
-    shouldReportRelatedFiles: false,
-  },
-  write: {
-    findEditedFiles: ({ input, result }) => [getToolField(result.output, "target") ?? getToolField(input, "path")],
-    shouldReportRelatedFiles: true,
-  },
-  patch: {
-    findEditedFiles: ({ result }) => findFilesEditedByPatch(result.metadata),
-    shouldReportRelatedFiles: false,
-  },
-};
+const EDIT_TOOLS_BY_NAME: ReadonlyMap<string, EditTool> = new Map([
+  [
+    "edit",
+    {
+      findEditedFiles: ({ input }) => [getToolField(input, "path")],
+      shouldReportRelatedFiles: false,
+    },
+  ],
+  [
+    "write",
+    {
+      findEditedFiles: ({ input, result }) => [getToolField(result.output, "target") ?? getToolField(input, "path")],
+      shouldReportRelatedFiles: true,
+    },
+  ],
+  [
+    "patch",
+    {
+      findEditedFiles: ({ result }) => findFilesEditedByPatch(result.metadata),
+      shouldReportRelatedFiles: false,
+    },
+  ],
+]);
 
 export const edit: HookDefinition = {
   name: "edit",
-  toolNames: Object.keys(EDIT_TOOLS_BY_NAME),
-  findFiles: (event) => EDIT_TOOLS_BY_NAME[event.tool]?.findEditedFiles(event) ?? [],
+  toolNames: [...EDIT_TOOLS_BY_NAME.keys()],
+  findFiles: (event) => EDIT_TOOLS_BY_NAME.get(event.tool)?.findEditedFiles(event) ?? [],
   sendRequest: async (files, event, options, directory, service) => {
-    const { shouldReportRelatedFiles } = EDIT_TOOLS_BY_NAME[event.tool]!;
+    const shouldReportRelatedFiles = EDIT_TOOLS_BY_NAME.get(event.tool)?.shouldReportRelatedFiles ?? false;
     try {
       const report = await service.diagnoseFiles(files, {
         timeoutMs: options.diagnosticsTimeoutMs,
@@ -41,7 +51,7 @@ export const edit: HookDefinition = {
   },
 };
 
-function findFilesEditedByPatch(metadata: unknown): unknown[] {
+function findFilesEditedByPatch(metadata: unknown): Array<unknown> {
   const files = getToolField(metadata, "files");
   if (!Array.isArray(files)) {
     return [];
@@ -51,9 +61,9 @@ function findFilesEditedByPatch(metadata: unknown): unknown[] {
 }
 
 function buildToolResultContent<C>(
-  content: string | readonly C[] | undefined,
+  content: string | ReadonlyArray<C> | undefined,
   text: string,
-): string | readonly (C | { type: "text"; text: string })[] | undefined {
+): string | ReadonlyArray<C | { type: "text"; text: string }> | undefined {
   if (!text || content === undefined) {
     return content;
   }

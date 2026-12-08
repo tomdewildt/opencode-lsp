@@ -1,11 +1,7 @@
 import { describe, expect, it } from "bun:test";
 
-import {
-  DocumentSymbolRequest,
-  HoverRequest,
-  ReferencesRequest,
-  type TextDocumentPositionParams,
-} from "vscode-languageserver-protocol";
+import { DocumentSymbolRequest, HoverRequest, ReferencesRequest } from "vscode-languageserver-protocol";
+import type { TextDocumentPositionParams } from "vscode-languageserver-protocol";
 
 import type { LspRequestSender } from "../src/lsp/types.ts";
 import { buildFakeDiagnostic } from "./fixtures/diagnostics.ts";
@@ -23,32 +19,29 @@ describe("OpencodeLspService", () => {
     // Arrange
     const { starter, service } = buildFakeService(["first", "second"]);
     await service.syncFiles([FILE]);
-    starter.clients[0]!.diagnosticsByUri.set(FILE_URI, [buildFakeDiagnostic("First.", 1)]);
-    starter.clients[1]!.diagnosticsByUri.set(FILE_URI, [buildFakeDiagnostic("Second.", 1)]);
+    starter.clients[0].diagnosticsByUri.set(FILE_URI, [buildFakeDiagnostic("First.", 1)]);
+    starter.clients[1].diagnosticsByUri.set(FILE_URI, [buildFakeDiagnostic("Second.", 1)]);
 
     // Act
     const report = await service.diagnoseFiles([FILE], { timeoutMs: 1000, shouldReportRelatedFiles: false });
 
     // Assert
     expect(report.diagnosedFiles).toHaveLength(1);
-    expect(report.diagnosedFiles[0]!.diagnostics.map((diagnostic) => diagnostic.message)).toEqual([
-      "First.",
-      "Second.",
-    ]);
-    expect(report.diagnosedFiles[0]!.failedServers).toEqual([]);
+    expect(report.diagnosedFiles[0].diagnostics.map((diagnostic) => diagnostic.message)).toEqual(["First.", "Second."]);
+    expect(report.diagnosedFiles[0].failedServers).toEqual([]);
   });
 
   it("reports a server that did not settle before the timeout", async () => {
     // Arrange
     const { starter, service } = buildFakeService();
     await service.syncFiles([FILE]);
-    starter.clients[0]!.isSettled = false;
+    starter.clients[0].isSettled = false;
 
     // Act
     const report = await service.diagnoseFiles([FILE], { timeoutMs: 5000, shouldReportRelatedFiles: false });
 
     // Assert
-    expect(report.diagnosedFiles[0]!.failedServers).toEqual([
+    expect(report.diagnosedFiles[0].failedServers).toEqual([
       { serverID: "first", reason: "did not respond within 5s" },
     ]);
   });
@@ -65,14 +58,14 @@ describe("OpencodeLspService", () => {
     const report = await service.diagnoseFiles([FILE], { timeoutMs: 1000, shouldReportRelatedFiles: false });
 
     // Assert
-    expect(report.diagnosedFiles[0]!.failedServers).toEqual(expectedFailures);
+    expect(report.diagnosedFiles[0].failedServers).toEqual(expectedFailures);
   });
 
   it("collects related files whose diagnostics changed during the wait, keeping their first previous diagnostics", async () => {
     // Arrange
     const { starter, service } = buildFakeService();
     await service.syncFiles([FILE]);
-    const client = starter.clients[0]!;
+    const client = starter.clients[0];
     client.waitForDiagnostics = async () => {
       client.recordDiagnostics("file:///project/src/b.ts", [buildFakeDiagnostic("Old.", 1)]);
       client.recordDiagnostics("file:///project/src/b.ts", [buildFakeDiagnostic("New.", 1)]);
@@ -93,7 +86,7 @@ describe("OpencodeLspService", () => {
     // Arrange
     const { starter, service } = buildFakeService();
     await service.syncFiles([FILE]);
-    const client = starter.clients[0]!;
+    const client = starter.clients[0];
     client.waitForDiagnostics = async () => {
       client.recordDiagnostics("file:///project/src/b.ts", [buildFakeDiagnostic("New.", 1)]);
       return true;
@@ -114,9 +107,9 @@ describe("OpencodeLspService", () => {
     ]);
     const { starter, service } = buildFakeService(["first"], textByFile);
     await service.syncFiles([FILE]);
-    const client = starter.clients[0]!;
+    const client = starter.clients[0];
     client.capabilities = { workspaceSymbolProvider: true, hoverProvider: true };
-    const hoverRequests: unknown[] = [];
+    const hoverRequests: Array<unknown> = [];
     client.answerRequest = async (method, params) => {
       if (method === "workspace/symbol") {
         return [buildFakeWorkspaceSymbol("greet", "file:///project/src/b.ts", 1)];
@@ -157,8 +150,8 @@ describe("OpencodeLspService", () => {
     // Arrange
     const { starter, service } = buildFakeService();
     await service.syncFiles([FILE]);
-    starter.clients[0]!.capabilities = { workspaceSymbolProvider: true, hoverProvider: true };
-    starter.clients[0]!.answerRequest = async () => symbols;
+    starter.clients[0].capabilities = { workspaceSymbolProvider: true, hoverProvider: true };
+    starter.clients[0].answerRequest = async () => symbols;
 
     // Act
     const result = await service.sendPositionRequest(
@@ -190,9 +183,9 @@ describe("OpencodeLspService", () => {
     // Arrange
     const { starter, service } = buildFakeService();
     await service.syncFiles([FILE]);
-    const client = starter.clients[0]!;
+    const client = starter.clients[0];
     client.capabilities = { workspaceSymbolProvider: true };
-    const sentMethods: string[] = [];
+    const sentMethods: Array<string> = [];
     client.answerRequest = async (method) => void sentMethods.push(method);
 
     // Act
@@ -241,7 +234,7 @@ describe("OpencodeLspService", () => {
     // Arrange
     const { starter, service } = buildFakeService();
     await service.syncFiles([FILE]);
-    const client = starter.clients[0]!;
+    const client = starter.clients[0];
     client.capabilities = { documentSymbolProvider: true };
     client.answerRequest = async (_method, params) => [params];
 
@@ -258,7 +251,7 @@ describe("OpencodeLspService", () => {
     // Arrange
     const { starter, service } = buildFakeService(["first", "second", "third"]);
     await service.syncFiles([FILE]);
-    const requests: unknown[] = [];
+    const requests: Array<unknown> = [];
     starter.clients.forEach((client, index) => {
       client.capabilities = index === 2 ? {} : { referencesProvider: true };
       client.answerRequest = async (_method, params) => {
@@ -287,7 +280,7 @@ describe("OpencodeLspService", () => {
     // Arrange
     const { starter, service } = buildFakeService();
     await service.syncFiles([FILE]);
-    starter.clients[0]!.capabilities = {};
+    starter.clients[0].capabilities = {};
 
     // Act
     const result = await service.sendPositionRequest(
@@ -336,7 +329,7 @@ describe("OpencodeLspService", () => {
       ]),
     );
     await service.syncFiles([FILE]);
-    const client = starter.clients[0]!;
+    const client = starter.clients[0];
     client.capabilities = { workspaceSymbolProvider: true, hoverProvider: true };
     client.answerRequest = async (method) =>
       method === "workspace/symbol"

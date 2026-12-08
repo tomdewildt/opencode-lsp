@@ -2,42 +2,44 @@ import { EventEmitter, once } from "node:events";
 import path from "node:path";
 import { fileURLToPath, pathToFileURL } from "node:url";
 
+import type {
+  ClientCapabilities,
+  Diagnostic,
+  DiagnosticRegistrationOptions,
+  DidChangeWatchedFilesRegistrationOptions,
+  DocumentDiagnosticReport,
+  DocumentUri,
+  FileSystemWatcher,
+  InitializeResult,
+  ProgressToken,
+  PublishDiagnosticsParams,
+  Registration,
+  RegistrationParams,
+  RequestParam,
+  RequestType,
+  ServerCapabilities,
+  Unregistration,
+  UnregistrationParams,
+} from "vscode-languageserver-protocol";
 import {
   CancellationTokenSource,
-  type ClientCapabilities,
   ConfigurationRequest,
-  type Diagnostic,
   DiagnosticRefreshRequest,
-  type DiagnosticRegistrationOptions,
   DidChangeTextDocumentNotification,
   DidChangeWatchedFilesNotification,
-  type DidChangeWatchedFilesRegistrationOptions,
   DidOpenTextDocumentNotification,
   DidSaveTextDocumentNotification,
-  type DocumentDiagnosticReport,
   DocumentDiagnosticRequest,
-  type DocumentUri,
   ExitNotification,
   FileChangeType,
-  type FileSystemWatcher,
   InitializedNotification,
   InitializeRequest,
-  type InitializeResult,
   LSPErrorCodes,
-  type ProgressToken,
   PublishDiagnosticsNotification,
-  type PublishDiagnosticsParams,
-  type Registration,
-  type RegistrationParams,
   RegistrationRequest,
-  type RequestParam,
-  type RequestType,
   ResponseError,
-  type ServerCapabilities,
   ShutdownRequest,
   TextDocumentSyncKind,
-  type Unregistration,
-  type UnregistrationParams,
   UnregistrationRequest,
   WatchKind,
   WorkDoneProgressCreateRequest,
@@ -45,8 +47,10 @@ import {
 } from "vscode-languageserver-protocol";
 import { TextDocument } from "vscode-languageserver-textdocument";
 
+import { isJsonObject } from "../utils.ts";
 import type { LspConnection } from "./connection.ts";
-import { DEFAULT_PULL_IDENTIFIER, LspDiagnostics, LspServerActivity, type LspSettleRequest } from "./diagnostics.ts";
+import type { LspSettleRequest } from "./diagnostics.ts";
+import { DEFAULT_PULL_IDENTIFIER, LspDiagnostics, LspServerActivity } from "./diagnostics.ts";
 import { LANGUAGE_IDS } from "./language.ts";
 import type { LspClientExit, LspDiagnosticsListener, LspDocument, LspProtocolConfig } from "./types.ts";
 
@@ -67,10 +71,10 @@ const CLIENT_CAPABILITIES: ClientCapabilities = {
 
 const SERVER_INITIALIZE_TIMEOUT_MS = 45_000;
 const SERVER_REQUEST_TIMEOUT_MS = 15_000;
-const SERVER_REQUEST_RETRYABLE_ERROR_CODES: readonly number[] = [
+const SERVER_REQUEST_RETRYABLE_ERROR_CODES: ReadonlySet<number> = new Set([
   LSPErrorCodes.ContentModified,
   LSPErrorCodes.ServerCancelled,
-];
+]);
 const SERVER_REQUEST_MAX_RETRIES = 3;
 const SERVER_SHUTDOWN_TIMEOUT_MS = 1000;
 
@@ -105,23 +109,31 @@ export class LspClient {
   readonly #diagnosticsListeners = new Set<LspDiagnosticsListener>();
   readonly #events = new EventEmitter<{ change: [] }>();
 
-  readonly #fileWatchersByRegistrationID = new Map<string, FileSystemWatcher[]>();
+  readonly #fileWatchersByRegistrationID = new Map<string, Array<FileSystemWatcher>>();
   readonly #pullRegistrationsByID = new Map<string, DiagnosticRegistrationOptions>();
-  readonly #registrationHandlersByMethod: Readonly<Record<string, LspRegistrationHandler>> = {
-    [DocumentDiagnosticRequest.method]: {
-      add: ({ id, registerOptions }) =>
-        this.#pullRegistrationsByID.set(id, registerOptions as DiagnosticRegistrationOptions),
-      remove: ({ id }) => this.#pullRegistrationsByID.delete(id),
-    },
-    [DidChangeWatchedFilesNotification.method]: {
-      add: ({ id, registerOptions }) =>
-        this.#fileWatchersByRegistrationID.set(
-          id,
-          (registerOptions as DidChangeWatchedFilesRegistrationOptions).watchers,
-        ),
-      remove: ({ id }) => this.#fileWatchersByRegistrationID.delete(id),
-    },
-  };
+  readonly #registrationHandlersByMethod: ReadonlyMap<string, LspRegistrationHandler> = new Map([
+    [
+      DocumentDiagnosticRequest.method,
+      {
+        add: ({ id, registerOptions }) =>
+          // oxlint-disable-next-line typescript/no-unsafe-type-assertion
+          this.#pullRegistrationsByID.set(id, registerOptions as DiagnosticRegistrationOptions),
+        remove: ({ id }) => this.#pullRegistrationsByID.delete(id),
+      },
+    ],
+    [
+      DidChangeWatchedFilesNotification.method,
+      {
+        add: ({ id, registerOptions }) =>
+          this.#fileWatchersByRegistrationID.set(
+            id,
+            // oxlint-disable-next-line typescript/no-unsafe-type-assertion
+            (registerOptions as DidChangeWatchedFilesRegistrationOptions).watchers,
+          ),
+        remove: ({ id }) => this.#fileWatchersByRegistrationID.delete(id),
+      },
+    ],
+  ]);
   readonly #requestedUrisByResolvedUri = new Map<DocumentUri, DocumentUri>();
   readonly #syncedDocumentsByUri = new Map<DocumentUri, LspSyncedDocument>();
 
@@ -157,7 +169,7 @@ export class LspClient {
     this.#addMessageHandlers();
   }
 
-  getDiagnosticsForUri(uri: DocumentUri): Diagnostic[] {
+  getDiagnosticsForUri(uri: DocumentUri): Array<Diagnostic> {
     return this.#diagnostics.getDiagnosticsForUri(uri);
   }
 
@@ -205,7 +217,7 @@ export class LspClient {
       } catch (error) {
         cancellation.cancel();
 
-        const isRetryable = error instanceof ResponseError && SERVER_REQUEST_RETRYABLE_ERROR_CODES.includes(error.code);
+        const isRetryable = error instanceof ResponseError && SERVER_REQUEST_RETRYABLE_ERROR_CODES.has(error.code);
         if (!isRetryable || attempt >= SERVER_REQUEST_MAX_RETRIES) {
           throw error;
         }
@@ -267,7 +279,7 @@ export class LspClient {
     await this.#connection.dispose();
   }
 
-  #getDocumentPullRegistrations(): DiagnosticRegistrationOptions[] {
+  #getDocumentPullRegistrations(): Array<DiagnosticRegistrationOptions> {
     return [...this.#pullRegistrationsByID.values()].filter((registration) => !registration.workspaceDiagnostics);
   }
 
@@ -276,6 +288,7 @@ export class LspClient {
     return typeof textDocumentSync === "number" ? textDocumentSync : textDocumentSync?.change;
   }
 
+  // oxlint-disable-next-line quality/no-unknown-returns
   #getConfigurationSection(section?: string): unknown {
     const configuration = this.#config.workspaceConfiguration;
     if (!section) {
@@ -283,10 +296,7 @@ export class LspClient {
     }
 
     const value = section.split(".").reduce<unknown>((current, key) => {
-      if (typeof current !== "object" || current === null || !(key in current)) {
-        return undefined;
-      }
-      return (current as Record<string, unknown>)[key];
+      return isJsonObject(current) ? current[key] : undefined;
     }, configuration);
 
     return value ?? {};
@@ -336,9 +346,9 @@ export class LspClient {
     document: LspDocument,
     version: number,
     syncedDocument: LspSyncedDocument | undefined,
-  ): LspSyncNotification[] {
+  ): Array<LspSyncNotification> {
     const { requestedUri: uri, text } = document;
-    const notifications: LspSyncNotification[] = [];
+    const notifications: Array<LspSyncNotification> = [];
 
     const changeType = syncedDocument ? FileChangeType.Changed : FileChangeType.Created;
     if (this.#isFileWatched(uri, changeType)) {
@@ -370,7 +380,7 @@ export class LspClient {
     syncedDocument: LspSyncedDocument | undefined,
   ): LspSyncNotification {
     if (!syncedDocument) {
-      const languageId = this.#config.languageId ?? LANGUAGE_IDS[path.extname(uri)] ?? "plaintext";
+      const languageId = this.#config.languageId ?? LANGUAGE_IDS.get(path.extname(uri)) ?? "plaintext";
       return {
         method: DidOpenTextDocumentNotification.method,
         params: { textDocument: { uri, languageId, version, text } },
@@ -411,7 +421,7 @@ export class LspClient {
     connection.onRequest<UnregistrationParams>(UnregistrationRequest.method, (params) =>
       this.#recordUnregistrations(params),
     );
-    connection.onRequest<{ items: { section?: string }[] }>(ConfigurationRequest.method, ({ items }) =>
+    connection.onRequest<{ items: Array<{ section?: string }> }>(ConfigurationRequest.method, ({ items }) =>
       items.map((item) => this.#getConfigurationSection(item.section)),
     );
     connection.onRequest(WorkspaceFoldersRequest.method, () => [
@@ -462,7 +472,7 @@ export class LspClient {
 
   #recordRegistrations({ registrations }: RegistrationParams): void {
     for (const registration of registrations) {
-      this.#registrationHandlersByMethod[registration.method]?.add(registration);
+      this.#registrationHandlersByMethod.get(registration.method)?.add(registration);
     }
     this.#registrationCount += 1;
     this.#events.emit("change");
@@ -470,7 +480,7 @@ export class LspClient {
 
   #recordUnregistrations({ unregisterations }: UnregistrationParams): void {
     for (const unregistration of unregisterations) {
-      this.#registrationHandlersByMethod[unregistration.method]?.remove(unregistration);
+      this.#registrationHandlersByMethod.get(unregistration.method)?.remove(unregistration);
     }
     this.#registrationCount += 1;
     this.#events.emit("change");
@@ -488,9 +498,9 @@ export class LspClient {
 
     const response = this.#connection.sendRequest<InitializeResult>(InitializeRequest.method, params);
     // A server that dies while starting fails right away instead of after the whole initialize timeout.
-    const exitedEarly = this.#connection.exited.then(({ code }) =>
-      Promise.reject(new Error(`exited with code ${code}`)),
-    );
+    const exitedEarly = this.#connection.exited.then(({ code }) => {
+      throw new Error(`exited with code ${code}`);
+    });
 
     const { capabilities } = await this.#waitForResponse(
       Promise.race([response, exitedEarly]),

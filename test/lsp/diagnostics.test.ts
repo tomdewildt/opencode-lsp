@@ -12,9 +12,9 @@ import {
   FAKE_FLYCHECK,
   FAKE_FLYCHECK_PREFIX,
   FAKE_RUST_URI,
-  type FakeTraceEvent,
   findSettledDiagnostics,
 } from "../fixtures/diagnostics.ts";
+import type { FakeTraceEvent } from "../fixtures/diagnostics.ts";
 
 describe("LspDiagnostics", () => {
   describe("rust-analyzer traces", () => {
@@ -53,7 +53,7 @@ describe("LspDiagnostics", () => {
 
     it("does not accept a check that was still running from an earlier save", () => {
       // Arrange
-      const trace: FakeTraceEvent[] = [
+      const trace: Array<FakeTraceEvent> = [
         { at: -50, kind: "progress", token: FAKE_FLYCHECK, progress: "begin" },
         { at: 100, kind: "push", version: 2, diagnostics: [] },
         { at: 100, kind: "progress", token: FAKE_FLYCHECK, progress: "end" },
@@ -72,7 +72,9 @@ describe("LspDiagnostics", () => {
 
     it("is not final when the check on save never reports progress", () => {
       // Arrange
-      const trace: FakeTraceEvent[] = [{ at: 50, kind: "push", version: 1, diagnostics: [FAKE_CLIPPY_DIAGNOSTIC] }];
+      const trace: Array<FakeTraceEvent> = [
+        { at: 50, kind: "push", version: 1, diagnostics: [FAKE_CLIPPY_DIAGNOSTIC] },
+      ];
 
       // Act
       const settledDiagnostics = findSettledDiagnostics(

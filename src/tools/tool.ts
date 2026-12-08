@@ -1,8 +1,5 @@
-import {
-  type CallHierarchyItem,
-  CallHierarchyPrepareRequest,
-  type TextDocumentPositionParams,
-} from "vscode-languageserver-protocol";
+import { CallHierarchyPrepareRequest } from "vscode-languageserver-protocol";
+import type { CallHierarchyItem, TextDocumentPositionParams } from "vscode-languageserver-protocol";
 
 import type { LspRequestSender } from "../lsp/types.ts";
 import type { OpencodeLspOptions } from "../options.ts";

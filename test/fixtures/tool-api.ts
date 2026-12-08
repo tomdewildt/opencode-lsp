@@ -11,7 +11,7 @@ interface FakeToolCallEvent {
 
 export function buildFakeToolApi() {
   let registeredHook: ((event: FakeToolCallEvent) => Promise<void> | void) | undefined;
-  const registeredTools: OpencodeTool[] = [];
+  const registeredTools: Array<OpencodeTool> = [];
   const toolApi = {
     hook: async (_name: string, handler: (event: FakeToolCallEvent) => Promise<void> | void) => {
       registeredHook = handler;
@@ -25,7 +25,7 @@ export function buildFakeToolApi() {
 
   const sendHookEvent = async (event: Omit<FakeToolCallEvent, "status">, status = "completed"): Promise<string> => {
     const toolEvent = { status, ...event };
-    await registeredHook!(toolEvent);
+    await registeredHook?.(toolEvent);
     return toolEvent.result.content;
   };
 

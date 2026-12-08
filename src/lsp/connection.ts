@@ -1,12 +1,8 @@
-import { type ChildProcessWithoutNullStreams, spawn } from "node:child_process";
+import type { ChildProcessWithoutNullStreams } from "node:child_process";
+import { spawn } from "node:child_process";
 
-import {
-  type CancellationToken,
-  createMessageConnection,
-  type MessageConnection,
-  StreamMessageReader,
-  StreamMessageWriter,
-} from "vscode-jsonrpc/node";
+import type { CancellationToken, MessageConnection } from "vscode-jsonrpc/node";
+import { createMessageConnection, StreamMessageReader, StreamMessageWriter } from "vscode-jsonrpc/node";
 
 import type { LspProcessConfig } from "./types.ts";
 
@@ -17,6 +13,7 @@ export interface LspConnection {
   sendNotification(method: string, params?: unknown): Promise<void>;
   sendRequest<R>(method: string, params?: unknown, token?: CancellationToken): Promise<R>;
   onNotification<P>(method: string, handler: (params: P) => void): void;
+  // oxlint-disable-next-line quality/no-unknown-returns
   onRequest<P>(method: string, handler: (params: P) => unknown): void;
   dispose(): Promise<void>;
 }
@@ -32,7 +29,7 @@ export class LspProcessConnection implements LspConnection {
 
   static async start(config: LspProcessConfig, directory: string): Promise<LspProcessConnection> {
     const [command, ...args] = config.command;
-    const subprocess = spawn(command!, args, {
+    const subprocess = spawn(command, args, {
       cwd: directory,
       env: { ...process.env, ...config.env },
       stdio: "pipe",
@@ -49,7 +46,9 @@ export class LspProcessConnection implements LspConnection {
 
   private constructor(subprocess: ChildProcessWithoutNullStreams) {
     this.#subprocess = subprocess;
-    this.exited = new Promise((resolve) => subprocess.once("exit", (code) => resolve({ code })));
+    this.exited = new Promise((resolve) => {
+      subprocess.once("exit", (code) => resolve({ code }));
+    });
 
     this.#connection = createMessageConnection(
       new StreamMessageReader(subprocess.stdout),
@@ -66,7 +65,7 @@ export class LspProcessConnection implements LspConnection {
   }
 
   sendRequest<R>(method: string, params?: unknown, token?: CancellationToken): Promise<R> {
-    const args: unknown[] = [];
+    const args: Array<unknown> = [];
     if (params !== undefined) {
       args.push(params);
     }
@@ -80,6 +79,7 @@ export class LspProcessConnection implements LspConnection {
     this.#connection.onNotification(method, (params: P) => handler(params));
   }
 
+  // oxlint-disable-next-line quality/no-unknown-returns
   onRequest<P>(method: string, handler: (params: P) => unknown): void {
     this.#connection.onRequest(method, (params: P) => handler(params));
   }

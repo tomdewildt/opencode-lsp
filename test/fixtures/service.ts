@@ -21,20 +21,20 @@ import { buildFakeServerDefinition } from "./server.ts";
 export class FakeOpencodeLspService {
   diagnosticsReport: DiagnosticsReport = { diagnosedFiles: [], relatedFiles: [] };
   toolRequestResult: ToolRequestResult = { status: "ok", results: [] };
-  readonly syncRequests: string[][] = [];
-  readonly diagnoseRequests: { files: readonly string[]; options: DiagnoseFilesOptions }[] = [];
-  readonly toolRequests: { capability: keyof ServerCapabilities; input: string | PositionRequestInput }[] = [];
+  readonly syncRequests: Array<Array<string>> = [];
+  readonly diagnoseRequests: Array<{ files: ReadonlyArray<string>; options: DiagnoseFilesOptions }> = [];
+  readonly toolRequests: Array<{ capability: keyof ServerCapabilities; input: string | PositionRequestInput }> = [];
 
   // The adapters take the concrete service; this fake covers every member they call.
   getService(): OpencodeLspService {
     return this as unknown as OpencodeLspService;
   }
 
-  async syncFiles(files: readonly string[]): Promise<void> {
+  async syncFiles(files: ReadonlyArray<string>): Promise<void> {
     this.syncRequests.push([...files]);
   }
 
-  async diagnoseFiles(files: readonly string[], options: DiagnoseFilesOptions): Promise<DiagnosticsReport> {
+  async diagnoseFiles(files: ReadonlyArray<string>, options: DiagnoseFilesOptions): Promise<DiagnosticsReport> {
     this.diagnoseRequests.push({ files, options });
     return this.diagnosticsReport;
   }
@@ -73,7 +73,7 @@ export function buildFakeRelatedFile(file: string, diagnosticCount: number, prev
 }
 
 export function buildFakeService(
-  serverIDs: readonly string[] = ["first"],
+  serverIDs: ReadonlyArray<string> = ["first"],
   textByFile = new Map([["/project/src/a.ts", "const a = 1;"]]),
 ) {
   const starter = new FakeLspClientStarter();

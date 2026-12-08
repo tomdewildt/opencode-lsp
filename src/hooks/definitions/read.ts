@@ -1,4 +1,5 @@
-import { getToolField, type HookDefinition } from "../hook.ts";
+import { getToolField } from "../hook.ts";
+import type { HookDefinition } from "../hook.ts";
 
 // After a read, the file's servers start in the background, so they are ready when the agent edits it.
 export const read: HookDefinition = {

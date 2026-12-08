@@ -25,7 +25,7 @@ const FAKE_SERVER_BINARIES = [
 // The script is started as its own process. Importing a value from it would start it inside the test process.
 export const FAKE_SERVER_SCRIPT = path.join(import.meta.dir, "scripts", "run-server.ts");
 
-export const FAKE_SERVER_DEFINITIONS: readonly LspServerDefinition[] = [
+export const FAKE_SERVER_DEFINITIONS: ReadonlyArray<LspServerDefinition> = [
   {
     id: "pyright",
     extensions: [".py"],

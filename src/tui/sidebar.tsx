@@ -3,12 +3,9 @@ import { Show } from "solid-js";
 
 import type { LspServerState } from "../lsp/types.ts";
 import type { OpencodeTheme } from "../types.ts";
-import {
-  EMPTY_OPENCODE_LSP_PLUGIN_SNAPSHOT,
-  OpencodeLspRpc,
-  type OpencodeLspPluginServerSnapshot,
-  type OpencodeLspPluginSnapshot,
-} from "./rpc.ts";
+import { isJsonObject } from "../utils.ts";
+import { EMPTY_OPENCODE_LSP_PLUGIN_SNAPSHOT, OpencodeLspRpc } from "./rpc.ts";
+import type { OpencodeLspPluginServerSnapshot, OpencodeLspPluginSnapshot } from "./rpc.ts";
 
 const LABEL_BY_STATE: Readonly<Record<LspServerState, string>> = {
   idle: "inactive",
@@ -22,12 +19,18 @@ const LABEL_BY_STATE: Readonly<Record<LspServerState, string>> = {
 
 export function registerSidebar(context: Plugin.Context): () => void {
   // Every tui receives the snapshots of all project directories, so they are kept per project directory.
-  const [storage, updateStorage] = context.storage.memory("lsp", {
-    initial: { snapshotsByProjectDirectory: {} as Record<string, OpencodeLspPluginSnapshot> },
+  const [storage, updateStorage] = context.storage.memory<{
+    snapshotsByProjectDirectory: Record<string, OpencodeLspPluginSnapshot>;
+  }>("lsp", {
+    initial: { snapshotsByProjectDirectory: {} },
   });
   const rpc = context.client.rpc(OpencodeLspRpc);
 
-  const recordSnapshot = (projectDirectory: string, snapshot: OpencodeLspPluginSnapshot): void => {
+  // Snapshots arrive over the rpc, so one with another shape is dropped.
+  const recordSnapshot = (projectDirectory: string, snapshot: unknown): void => {
+    if (!isOpencodeLspPluginSnapshot(snapshot)) {
+      return;
+    }
     updateStorage((draft) => {
       draft.snapshotsByProjectDirectory[projectDirectory] = snapshot;
     });
@@ -46,14 +49,14 @@ export function registerSidebar(context: Plugin.Context): () => void {
       .then((snapshot) => {
         // An update event that arrived in the meantime is newer than this answer, so it is kept.
         if (!storage.snapshotsByProjectDirectory[projectDirectory]) {
-          recordSnapshot(projectDirectory, snapshot as OpencodeLspPluginSnapshot);
+          recordSnapshot(projectDirectory, snapshot);
         }
       })
       .catch(() => undefined);
   };
 
   const disposeEventListener = rpc.events.on("updated", (event) =>
-    recordSnapshot(event.location.directory, event.data as OpencodeLspPluginSnapshot),
+    recordSnapshot(event.location.directory, event.data),
   );
 
   const disposeUiSlot = context.ui.slot({
@@ -119,5 +122,24 @@ function renderServerRow(server: OpencodeLspPluginServerSnapshot, nameWidth: num
       {formatServerName(server).padEnd(nameWidth)}
       <span style={{ fg: getStateColor(server.state, theme) }}>{LABEL_BY_STATE[server.state]}</span>
     </text>
+  );
+}
+
+function isOpencodeLspPluginSnapshot(value: unknown): value is OpencodeLspPluginSnapshot {
+  return (
+    isJsonObject(value) &&
+    typeof value.isEnabled === "boolean" &&
+    Array.isArray(value.servers) &&
+    value.servers.every(isOpencodeLspPluginServerSnapshot)
+  );
+}
+
+function isOpencodeLspPluginServerSnapshot(value: unknown): value is OpencodeLspPluginServerSnapshot {
+  return (
+    isJsonObject(value) &&
+    typeof value.serverID === "string" &&
+    typeof value.workspaceDirectory === "string" &&
+    typeof value.state === "string" &&
+    value.state in LABEL_BY_STATE
   );
 }

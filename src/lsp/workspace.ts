@@ -8,7 +8,7 @@ export class LspWorkspaceFinder {
     this.directory = directory;
   }
 
-  findMarkerDirectoryForFile(file: string, markers: readonly string[]): Promise<string | undefined> {
+  findMarkerDirectoryForFile(file: string, markers: ReadonlyArray<string>): Promise<string | undefined> {
     return this.findMatchingDirectory(path.dirname(file), async (directory) => {
       const results = await Promise.all(markers.map((marker) => this.hasMarkerFile(directory, marker)));
       return results.includes(true);
@@ -33,7 +33,7 @@ export class LspWorkspaceFinder {
     }
   }
 
-  async findWorkspaceDirectoryForFile(file: string, markers: readonly string[]): Promise<string> {
+  async findWorkspaceDirectoryForFile(file: string, markers: ReadonlyArray<string>): Promise<string> {
     return (await this.findMarkerDirectoryForFile(file, markers)) ?? this.directory;
   }
 

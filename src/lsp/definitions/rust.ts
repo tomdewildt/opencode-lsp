@@ -1,4 +1,4 @@
-import type { LspServerDefinition } from "../types.ts";
+import type { LspProtocolConfig, LspServerDefinition } from "../types.ts";
 
 const RUST_EXTENSIONS = [".rs"];
 const RUST_WORKSPACE_FILES = ["Cargo.toml", "Cargo.lock"];
@@ -20,9 +20,10 @@ export const rust: LspServerDefinition = {
     // Clippy is the default on-save check when installed; without it `cargo clippy` would fail and hide every error.
     const isClippyInstalled = (await binaryFinder.findBinary("cargo-clippy", workspaceDirectory)) !== undefined;
 
-    return binaryFinder.findLaunchConfig("rust-analyzer", workspaceDirectory, [], {
-      ...(isClippyInstalled ? { initializationOptions: { check: { command: "clippy" } } } : {}),
-      diagnosticsProgressTokenPrefix: FLYCHECK_PROGRESS_TOKEN_PREFIX,
-    });
+    const protocol: LspProtocolConfig = { diagnosticsProgressTokenPrefix: FLYCHECK_PROGRESS_TOKEN_PREFIX };
+    if (isClippyInstalled) {
+      protocol.initializationOptions = { check: { command: "clippy" } };
+    }
+    return binaryFinder.findLaunchConfig("rust-analyzer", workspaceDirectory, [], protocol);
   },
 };

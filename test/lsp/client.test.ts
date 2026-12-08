@@ -42,7 +42,7 @@ describe("LspClient", () => {
 
   it("rejects the start and disposes the connection when the server exits during initialize", async () => {
     // Arrange
-    const connection = new FakeLspConnection({ initialize: () => new Promise(() => undefined) });
+    const connection = new FakeLspConnection({ initialize: () => new Promise(() => {}) });
     connection.sendExit(1);
 
     // Act
@@ -175,7 +175,7 @@ describe("LspClient", () => {
   it("records pushed diagnostics and tells listeners what changed", async () => {
     // Arrange
     const { client, connection } = await startFakeClient();
-    const notifiedChanges: unknown[] = [];
+    const notifiedChanges: Array<unknown> = [];
     client.addDiagnosticsListener((uri, previous, current) => notifiedChanges.push({ uri, previous, current }));
 
     // Act

@@ -6,7 +6,7 @@
     "isolatedModules": true,
     "jsx": "preserve",
     "jsxImportSource": "@opentui/solid",
-    "lib": ["ESNext"],
+    "lib": ["ESNext", "DOM"],
     "module": "Preserve",
     "moduleResolution": "bundler",
     "newLine": "lf",

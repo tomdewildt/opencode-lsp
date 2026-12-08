@@ -1,18 +1,21 @@
+// oxlint-disable quality/no-unsafe-dictionary-type
 import { DiagnosticSeverity } from "vscode-languageserver-protocol";
+
+import { isJsonObject } from "./utils.ts";
 
 const DEFAULT_IDLE_TIMEOUT_MS = 600_000;
 const DEFAULT_DIAGNOSTICS_TIMEOUT_MS = 5000;
-const SEVERITY_BY_NAME: Readonly<Record<string, DiagnosticSeverity>> = {
-  error: DiagnosticSeverity.Error,
-  warning: DiagnosticSeverity.Warning,
-  info: DiagnosticSeverity.Information,
-  hint: DiagnosticSeverity.Hint,
-};
+const SEVERITY_BY_NAME: ReadonlyMap<string, DiagnosticSeverity> = new Map([
+  ["error", DiagnosticSeverity.Error],
+  ["warning", DiagnosticSeverity.Warning],
+  ["info", DiagnosticSeverity.Information],
+  ["hint", DiagnosticSeverity.Hint],
+]);
 
 export interface OpencodeLspServerOverride {
   disabled?: boolean;
-  command?: string[];
-  extensions?: string[];
+  command?: Array<string>;
+  extensions?: Array<string>;
   env?: Record<string, string>;
   options?: Record<string, unknown>;
 }
@@ -36,7 +39,7 @@ export interface OpencodeLspOptions {
 }
 
 export function parseOptions(raw: unknown): OpencodeLspOptions {
-  const options = isRecord(raw) ? raw : {};
+  const options = isJsonObject(raw) ? raw : {};
 
   return {
     enabled: options.enabled !== false,
@@ -49,30 +52,22 @@ export function parseOptions(raw: unknown): OpencodeLspOptions {
   };
 }
 
-function isRecord(value: unknown): value is Record<string, unknown> {
-  return typeof value === "object" && value !== null && !Array.isArray(value);
-}
-
-function isStringArray(value: unknown): value is string[] {
+function isStringArray(value: unknown): value is Array<string> {
   return Array.isArray(value) && value.every((item) => typeof item === "string");
 }
 
 function isStringRecord(value: unknown): value is Record<string, string> {
-  return isRecord(value) && Object.values(value).every((item) => typeof item === "string");
+  return isJsonObject(value) && Object.values(value).every((item) => typeof item === "string");
 }
 
 function parseDisabledOverrides(value: unknown): Record<string, OpencodeLspHookOverride | OpencodeLspToolOverride> {
-  const overrides: Record<string, OpencodeLspHookOverride | OpencodeLspToolOverride> = {};
-  if (!isRecord(value)) {
-    return overrides;
-  }
-
-  for (const [name, entry] of Object.entries(value)) {
-    if (isRecord(entry)) {
-      overrides[name] = { disabled: entry.disabled === true };
+  const overrides = new Map<string, OpencodeLspHookOverride | OpencodeLspToolOverride>();
+  for (const [name, entry] of Object.entries(isJsonObject(value) ? value : {})) {
+    if (isJsonObject(entry)) {
+      overrides.set(name, { disabled: entry.disabled === true });
     }
   }
-  return overrides;
+  return Object.fromEntries(overrides);
 }
 
 function parseNonNegativeNumber(value: unknown, fallback: number): number {
@@ -96,7 +91,7 @@ function parseServerOverride(value: Record<string, unknown>): OpencodeLspServerO
   if (isStringRecord(value.env)) {
     override.env = value.env;
   }
-  if (isRecord(value.options)) {
+  if (isJsonObject(value.options)) {
     override.options = value.options;
   }
 
@@ -104,22 +99,18 @@ function parseServerOverride(value: Record<string, unknown>): OpencodeLspServerO
 }
 
 function parseServerOverrides(value: unknown): Record<string, OpencodeLspServerOverride> {
-  const overrides: Record<string, OpencodeLspServerOverride> = {};
-  if (!isRecord(value)) {
-    return overrides;
-  }
-
-  for (const [serverID, entry] of Object.entries(value)) {
-    if (isRecord(entry)) {
-      overrides[serverID] = parseServerOverride(entry);
+  const overrides = new Map<string, OpencodeLspServerOverride>();
+  for (const [serverID, entry] of Object.entries(isJsonObject(value) ? value : {})) {
+    if (isJsonObject(entry)) {
+      overrides.set(serverID, parseServerOverride(entry));
     }
   }
-  return overrides;
+  return Object.fromEntries(overrides);
 }
 
 function parseSeverity(value: unknown): DiagnosticSeverity {
   if (typeof value !== "string") {
     return DiagnosticSeverity.Error;
   }
-  return SEVERITY_BY_NAME[value] ?? DiagnosticSeverity.Error;
+  return SEVERITY_BY_NAME.get(value) ?? DiagnosticSeverity.Error;
 }

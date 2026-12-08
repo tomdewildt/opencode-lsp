@@ -2,6 +2,7 @@ import { TextDocument } from "vscode-languageserver-textdocument";
 
 import { DEFAULT_SERVER_DEFINITIONS } from "../../../src/lsp/registry.ts";
 import plugin from "../../../src/server.ts";
+import type { ToolInput } from "../../../src/tools/tool.ts";
 import type { OpencodeTool } from "../../../src/types.ts";
 import { buildFakeToolApi, FAKE_TOOL_CONTEXT } from "../../fixtures/tool-api.ts";
 
@@ -15,15 +16,16 @@ export interface TestCase {
   symbolName?: string;
   isSymbolLookupByPosition?: boolean;
   nodeModulesDirectory?: string;
-  pluginOptions?: object;
+  // oxlint-disable-next-line quality/no-unsafe-dictionary-type
+  pluginOptions?: { servers?: Record<string, object> };
 }
 
 const DIAGNOSTICS_TIMEOUT_MS = 30_000;
-const PLUGIN_CLEANUPS: (() => Promise<void> | void)[] = [];
+const PLUGIN_CLEANUPS: Array<() => Promise<void> | void> = [];
 
 // Only the test case's server runs, so another server's diagnostics or failures can't decide the outcome.
-function buildPluginOptions({ serverID, pluginOptions }: TestCase): object {
-  const testServerOverrides = (pluginOptions as { servers?: Record<string, object> } | undefined)?.servers ?? {};
+function buildPluginOptions({ serverID, pluginOptions }: TestCase) {
+  const testServerOverrides = pluginOptions?.servers ?? {};
   const otherServerOverrides = Object.fromEntries(
     DEFAULT_SERVER_DEFINITIONS.filter(({ id }) => id !== serverID).map(({ id }) => [id, { disabled: true }]),
   );
@@ -55,15 +57,15 @@ export async function startPlugin(testCase: TestCase, projectDirectory: string) 
 // Returns undefined when the server does not support the request, so the case skips what its server can't do.
 export async function sendToolRequest(
   toolName: string,
-  input: object,
-  tools: OpencodeTool[],
+  input: ToolInput,
+  tools: Array<OpencodeTool>,
 ): Promise<string | undefined> {
   const tool = tools.find(({ name }) => name === toolName);
   if (!tool) {
     throw new Error(`No tool named ${toolName}`);
   }
   try {
-    const result = await tool.execute(input as never, FAKE_TOOL_CONTEXT);
+    const result = await tool.execute(input, FAKE_TOOL_CONTEXT);
     return String(result.content);
   } catch (error) {
     if (
@@ -80,7 +82,7 @@ export async function sendToolRequest(
 export async function sendHoverRequest(
   { symbolName, isSymbolLookupByPosition }: TestCase,
   file: string,
-  tools: OpencodeTool[],
+  tools: Array<OpencodeTool>,
 ): Promise<string | undefined> {
   if (!symbolName) {
     return undefined;

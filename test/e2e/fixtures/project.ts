@@ -23,7 +23,10 @@ export async function writeFakeProject(testCase: TestCase) {
   const options = parseOptions(testCase.pluginOptions ?? {});
   const definition = new LspServerRegistry(DEFAULT_SERVER_DEFINITIONS, options)
     .getDefinitions()
-    .find(({ id }) => id === testCase.serverID)!;
+    .find(({ id }) => id === testCase.serverID);
+  if (!definition) {
+    throw new Error(`No server definition for ${testCase.serverID}`);
+  }
 
   const file = path.join(projectDirectory, testCase.filePath);
   const workspaceDirectory = await definition.findWorkspaceDirectory(file, new LspWorkspaceFinder(projectDirectory));

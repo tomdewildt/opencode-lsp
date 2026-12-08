@@ -7,10 +7,10 @@ import { edit } from "./definitions/edit.ts";
 import { read } from "./definitions/read.ts";
 import type { HookDefinition } from "./hook.ts";
 
-export const DEFAULT_HOOK_DEFINITIONS: readonly HookDefinition[] = [edit, read];
+export const DEFAULT_HOOK_DEFINITIONS: ReadonlyArray<HookDefinition> = [edit, read];
 
 export function registerHooks(
-  definitions: readonly HookDefinition[],
+  definitions: ReadonlyArray<HookDefinition>,
   directory: string,
   options: OpencodeLspOptions,
   api: OpencodeToolApi,

@@ -1,19 +1,20 @@
 import { fileURLToPath, pathToFileURL } from "node:url";
 
-import {
-  type Diagnostic,
-  type DocumentUri,
-  type Position,
-  type ServerCapabilities,
-  type TextDocumentIdentifier,
-  type TextDocumentPositionParams,
-  WorkspaceSymbolRequest,
+import type {
+  Diagnostic,
+  DocumentUri,
+  Position,
+  ServerCapabilities,
+  TextDocumentIdentifier,
+  TextDocumentPositionParams,
 } from "vscode-languageserver-protocol";
+import { WorkspaceSymbolRequest } from "vscode-languageserver-protocol";
 
 import type { LspDocumentStore } from "./lsp/documents.ts";
 import type { LspManager } from "./lsp/manager.ts";
 import type { LspServer } from "./lsp/server.ts";
-import { LspSymbolQuery, type LspWorkspaceSymbol } from "./lsp/symbols.ts";
+import type { LspWorkspaceSymbol } from "./lsp/symbols.ts";
+import { LspSymbolQuery } from "./lsp/symbols.ts";
 import type { LspDiagnosticsListener, LspDocument, LspRequestSender, LspServerResult } from "./lsp/types.ts";
 
 export interface DiagnoseFilesOptions {
@@ -23,39 +24,39 @@ export interface DiagnoseFilesOptions {
 
 export interface DiagnosedFile {
   file: string;
-  diagnostics: Diagnostic[];
-  runningServerIDs: string[];
-  failedServers: ServerFailure[];
-  unavailableServers: ServerUnavailable[];
+  diagnostics: Array<Diagnostic>;
+  runningServerIDs: Array<string>;
+  failedServers: Array<ServerFailure>;
+  unavailableServers: Array<ServerUnavailable>;
 }
 
 export interface RelatedFile {
   file: string;
-  previousDiagnostics: readonly Diagnostic[];
-  currentDiagnostics: readonly Diagnostic[];
+  previousDiagnostics: ReadonlyArray<Diagnostic>;
+  currentDiagnostics: ReadonlyArray<Diagnostic>;
 }
 
 export interface DiagnosticsReport {
-  diagnosedFiles: DiagnosedFile[];
-  relatedFiles: RelatedFile[];
+  diagnosedFiles: Array<DiagnosedFile>;
+  relatedFiles: Array<RelatedFile>;
 }
 
 export type PositionRequestInput = { file: string; position: Position } | { file: string; symbol: string };
 
 export type ToolRequestResult =
-  | { status: "ok"; results: unknown[]; symbolLocation?: SymbolLocation }
+  | { status: "ok"; results: Array<unknown>; symbolLocation?: SymbolLocation }
   | {
       status: "unsupported";
       file: string;
       capability: keyof ServerCapabilities;
-      runningServerIDs: string[];
-      failedServers: ServerFailure[];
-      unavailableServers: ServerUnavailable[];
+      runningServerIDs: Array<string>;
+      failedServers: Array<ServerFailure>;
+      unavailableServers: Array<ServerUnavailable>;
     }
-  | { status: "failed"; failedServers: ServerFailure[] }
+  | { status: "failed"; failedServers: Array<ServerFailure> }
   | { status: "noSymbolServer" }
   | { status: "symbolNotFound" }
-  | { status: "symbolAmbiguous"; symbols: LspWorkspaceSymbol[] }
+  | { status: "symbolAmbiguous"; symbols: Array<LspWorkspaceSymbol> }
   | { status: "symbolNotAFile"; uri: string };
 
 export interface ServerFailure {
@@ -70,9 +71,9 @@ export interface ServerUnavailable {
 
 interface SyncedFile {
   document: LspDocument;
-  runningServers: LspServer[];
-  failedServers: ServerFailure[];
-  unavailableServers: ServerUnavailable[];
+  runningServers: Array<LspServer>;
+  failedServers: Array<ServerFailure>;
+  unavailableServers: Array<ServerUnavailable>;
 }
 
 interface SymbolLocation {
@@ -93,7 +94,7 @@ export class OpencodeLspService {
     this.#documents = documents;
   }
 
-  async diagnoseFiles(files: readonly string[], options: DiagnoseFilesOptions): Promise<DiagnosticsReport> {
+  async diagnoseFiles(files: ReadonlyArray<string>, options: DiagnoseFilesOptions): Promise<DiagnosticsReport> {
     const deadline = Date.now() + options.timeoutMs;
     const relatedFilesByUri = new Map<DocumentUri, Omit<RelatedFile, "file">>();
     const recordDiagnostics: LspDiagnosticsListener = (uri, previous, current) => {
@@ -129,13 +130,14 @@ export class OpencodeLspService {
     }
   }
 
-  async syncFiles(files: readonly string[]): Promise<void> {
+  async syncFiles(files: ReadonlyArray<string>): Promise<void> {
     await Promise.all(files.map((file) => this.#syncFile(file)));
   }
 
   async sendFileRequest(
     file: string,
     capability: keyof ServerCapabilities,
+    // oxlint-disable-next-line quality/no-unknown-returns
     sendRequest: (textDocument: TextDocumentIdentifier, sender: LspRequestSender) => Promise<unknown>,
   ): Promise<ToolRequestResult> {
     const syncedFile = await this.#syncFile(file);
@@ -147,6 +149,7 @@ export class OpencodeLspService {
   async sendPositionRequest(
     input: PositionRequestInput,
     capability: keyof ServerCapabilities,
+    // oxlint-disable-next-line quality/no-unknown-returns
     sendRequest: (params: TextDocumentPositionParams, sender: LspRequestSender) => Promise<unknown>,
   ): Promise<ToolRequestResult> {
     const requestedFile = await this.#syncFile(input.file);
@@ -181,19 +184,21 @@ export class OpencodeLspService {
     return { ...result, symbolLocation: { file, position } };
   }
 
-  #hasCapableServer(capability: keyof ServerCapabilities, servers: readonly LspServer[]): boolean {
+  #hasCapableServer(capability: keyof ServerCapabilities, servers: ReadonlyArray<LspServer>): boolean {
     return servers.some((server) => server.isCapabilitySupported(capability));
   }
 
   #buildRelatedFiles(
-    diagnosedFiles: readonly string[],
+    diagnosedFiles: ReadonlyArray<string>,
     relatedFilesByUri: ReadonlyMap<DocumentUri, Omit<RelatedFile, "file">>,
-  ): RelatedFile[] {
+  ): Array<RelatedFile> {
     const diagnosedUris = new Set(diagnosedFiles.map((file) => pathToFileURL(file).href));
 
-    return [...relatedFilesByUri]
+    return relatedFilesByUri
+      .entries()
       .filter(([uri]) => !diagnosedUris.has(uri))
-      .map(([uri, diagnostics]) => ({ file: fileURLToPath(uri), ...diagnostics }));
+      .map(([uri, diagnostics]) => ({ file: fileURLToPath(uri), ...diagnostics }))
+      .toArray();
   }
 
   #buildServerFailure(result: Exclude<LspServerResult<unknown>, { status: "ok" }>): ServerFailure {
@@ -211,11 +216,11 @@ export class OpencodeLspService {
       capability,
       runningServerIDs: runningServers.map((server) => server.serverID),
       unavailableServers,
-      failedServers: failedServers,
+      failedServers,
     };
   }
 
-  async #resolveSymbolLocation(symbol: string, servers: readonly LspServer[]): Promise<SymbolResolution> {
+  async #resolveSymbolLocation(symbol: string, servers: ReadonlyArray<LspServer>): Promise<SymbolResolution> {
     const symbolServers = servers.filter((server) => server.isCapabilitySupported("workspaceSymbolProvider"));
     if (symbolServers.length === 0) {
       return { status: "noSymbolServer" };
@@ -240,10 +245,15 @@ export class OpencodeLspService {
       return { status: "symbolNotAFile", uri };
     }
 
+    const range = LspSymbolQuery.getSymbolRange(match);
+    if (!range) {
+      return { status: "symbolNotFound" };
+    }
+
     const file = fileURLToPath(uri);
     const { text } = await this.#documents.readDocument(file);
-    const position = query.findSymbolNamePosition(text, LspSymbolQuery.getSymbolRange(match)!);
-    const symbolServer = symbolServers[symbolsPerServer.findIndex((symbols) => symbols.includes(match))]!;
+    const position = query.findSymbolNamePosition(text, range);
+    const symbolServer = symbolServers[symbolsPerServer.findIndex((symbols) => symbols.includes(match))];
 
     return { status: "found", file, position, symbolServer };
   }
@@ -252,6 +262,7 @@ export class OpencodeLspService {
     file: string,
     syncedFile: SyncedFile,
     capability: keyof ServerCapabilities,
+    // oxlint-disable-next-line quality/no-unknown-returns
     sendRequest: (sender: LspRequestSender) => Promise<unknown>,
   ): Promise<ToolRequestResult> {
     const capableServers = syncedFile.runningServers.filter((server) => server.isCapabilitySupported(capability));
@@ -274,21 +285,21 @@ export class OpencodeLspService {
     return { status: "ok", results: values };
   }
 
-  async #sendWorkspaceSymbolRequest(name: string, server: LspServer): Promise<LspWorkspaceSymbol[]> {
+  async #sendWorkspaceSymbolRequest(name: string, server: LspServer): Promise<Array<LspWorkspaceSymbol>> {
     const result = await server.sendRequest((sender) =>
       sender.sendRequest(WorkspaceSymbolRequest.type, { query: name }),
     );
     if (result.status !== "ok") {
       return [];
     }
-    return (result.value ?? []) as LspWorkspaceSymbol[];
+    return result.value ?? [];
   }
 
-  async #syncDocument(file: string, servers: readonly LspServer[]): Promise<SyncedFile> {
+  async #syncDocument(file: string, servers: ReadonlyArray<LspServer>): Promise<SyncedFile> {
     const document = await this.#documents.readDocument(file);
     const results = await Promise.all(servers.map((server) => server.syncDocument(document)));
 
-    const runningServers = servers.filter((_, index) => results[index]!.status === "ok");
+    const runningServers = servers.filter((_, index) => results[index].status === "ok");
     const unavailableServers = results
       .filter((result) => result.status === "unavailable")
       .map((result) => this.#buildServerFailure(result));
@@ -314,7 +325,7 @@ export class OpencodeLspService {
       runningServers.map((server) => server.waitForDiagnostics(document.requestedUri, deadline)),
     );
 
-    const failures: ServerFailure[] = [];
+    const failures: Array<ServerFailure> = [];
     for (const result of results) {
       if (result.status !== "ok") {
         failures.push(this.#buildServerFailure(result));

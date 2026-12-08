@@ -2,12 +2,13 @@ import { afterAll, describe, expect, it } from "bun:test";
 import path from "node:path";
 
 import { E2E_BIN_DIRECTORIES, E2E_LEGACY_NODE_MODULES, E2E_NODE_MODULES } from "./environment.ts";
-import { disposePlugins, sendHoverRequest, sendToolRequest, startPlugin, type TestCase } from "./fixtures/plugin.ts";
+import { disposePlugins, sendHoverRequest, sendToolRequest, startPlugin } from "./fixtures/plugin.ts";
+import type { TestCase } from "./fixtures/plugin.ts";
 import { writeFakeProject } from "./fixtures/project.ts";
 
 process.env.PATH = [...E2E_BIN_DIRECTORIES, process.env.PATH].join(path.delimiter);
 
-const TEST_CASES: TestCase[] = [
+const TEST_CASES: Array<TestCase> = [
   {
     testName: "ansible",
     serverID: "ansible",
@@ -132,10 +133,10 @@ const TEST_TIMEOUT_MS = 120_000;
 
 afterAll(disposePlugins);
 
-describe("language servers", async () => {
-  for (const { testCase, projectDirectory, file, unavailableReason } of await Promise.all(
-    TEST_CASES.map(writeFakeProject),
-  )) {
+const FAKE_PROJECTS = await Promise.all(TEST_CASES.map(writeFakeProject));
+
+describe("language servers", () => {
+  for (const { testCase, projectDirectory, file, unavailableReason } of FAKE_PROJECTS) {
     const skippedNote = unavailableReason ? ` (skipped: ${unavailableReason})` : "";
 
     it.skipIf(unavailableReason !== undefined)(

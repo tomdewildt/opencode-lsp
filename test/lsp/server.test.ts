@@ -109,17 +109,15 @@ describe("LspServer", () => {
 
     // Assert
     expect(stoppedState).toBe("idle");
-    expect(starter.clients[0]!.isDisposed).toBe(true);
+    expect(starter.clients[0].isDisposed).toBe(true);
     expect(server.getStatus().state).toBe("ready");
   });
 
   it("disposes a client that finished starting after the server was disposed", async () => {
     // Arrange
     const { starter, server } = buildFakeServer();
-    let releaseStart = () => {};
-    starter.startGate = new Promise((resolve) => {
-      releaseStart = resolve;
-    });
+    const { promise: startGate, resolve: releaseStart } = Promise.withResolvers<void>();
+    starter.startGate = startGate;
     const startup = server.start(0);
 
     // Act
@@ -128,7 +126,7 @@ describe("LspServer", () => {
     await startup;
 
     // Assert
-    expect(starter.clients[0]!.isDisposed).toBe(true);
+    expect(starter.clients[0].isDisposed).toBe(true);
     expect(server.getStatus().state).toBe("stopped");
   });
 
@@ -136,7 +134,7 @@ describe("LspServer", () => {
     // Arrange
     const { starter, server } = buildFakeServer();
     await server.start(0);
-    const client = starter.clients[0]!;
+    const client = starter.clients[0];
     client.waitForDiagnostics = async () => {
       client.sendExit();
       await Bun.sleep(0);
@@ -178,7 +176,7 @@ describe("LspServer", () => {
 
     // Assert
     expect(result.status).toBe("ok");
-    expect(starter.clients[0]!.syncedDocuments).toEqual([DOCUMENT]);
+    expect(starter.clients[0].syncedDocuments).toEqual([DOCUMENT]);
   });
 
   it("reports why it cannot sync a document before it started", async () => {
@@ -195,7 +193,7 @@ describe("LspServer", () => {
   it("tells its status listeners about every state change", async () => {
     // Arrange
     const { server } = buildFakeServer();
-    const states: string[] = [];
+    const states: Array<string> = [];
     server.addStatusListener(() => states.push(server.getStatus().state));
 
     // Act
@@ -209,12 +207,12 @@ describe("LspServer", () => {
   it("passes its client's diagnostics changes on to its listeners", async () => {
     // Arrange
     const { starter, server } = buildFakeServer();
-    const changedUris: string[] = [];
+    const changedUris: Array<string> = [];
     server.addDiagnosticsListener((uri) => changedUris.push(uri));
     await server.start(0);
 
     // Act
-    starter.clients[0]!.recordDiagnostics(URI, []);
+    starter.clients[0].recordDiagnostics(URI, []);
 
     // Assert
     expect(changedUris).toEqual([URI]);

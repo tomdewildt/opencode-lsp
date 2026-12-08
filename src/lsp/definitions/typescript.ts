@@ -1,5 +1,6 @@
 import path from "node:path";
 
+import { isJsonObject } from "../../utils.ts";
 import type { LspServerDefinition } from "../types.ts";
 
 const TYPESCRIPT_EXTENSIONS = [".ts", ".tsx", ".js", ".jsx", ".mjs", ".cjs", ".mts", ".cts"];
@@ -14,8 +15,9 @@ export const typescript: LspServerDefinition = {
     const manifest = await binaryFinder.findNodeModule(workspaceDirectory, path.join("typescript", "package.json"));
 
     // TypeScript 7 is the native compiler: it ships its own language server and no tsserver.js.
-    const { version } = manifest ? ((await Bun.file(manifest).json()) as { version?: string }) : {};
-    if (manifest && Number.parseInt(version ?? "", 10) >= 7) {
+    const packageJson: unknown = manifest ? await Bun.file(manifest).json() : undefined;
+    const version = isJsonObject(packageJson) ? packageJson.version : undefined;
+    if (manifest && typeof version === "string" && Number.parseInt(version, 10) >= 7) {
       const tsc = path.join(path.dirname(manifest), "bin", "tsc");
       return { status: "ok", process: { command: [tsc, "--lsp", "--stdio"] }, protocol: {} };
     }

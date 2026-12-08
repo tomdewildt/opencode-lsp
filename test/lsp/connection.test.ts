@@ -1,6 +1,7 @@
 import { describe, expect, it } from "bun:test";
 
-import { InitializeRequest, type InitializeResult, ShutdownRequest } from "vscode-languageserver-protocol";
+import { InitializeRequest, ShutdownRequest } from "vscode-languageserver-protocol";
+import type { InitializeResult } from "vscode-languageserver-protocol";
 
 import { LspProcessConnection } from "../../src/lsp/connection.ts";
 import { startFakeServerConnection } from "../fixtures/server.ts";

@@ -15,11 +15,11 @@ describe("registerTools", () => {
     );
 
     // Act
-    const { getRegisteredTools } = await registerFakeTools({ definitions });
+    const { registeredTools } = await registerFakeTools({ definitions });
 
     // Assert
-    const [hoverTool, documentSymbolsTool] = getRegisteredTools();
-    expect(getRegisteredTools().map(({ name }) => name)).toEqual(["lsp_hover", "lsp_document_symbols"]);
+    const [hoverTool, documentSymbolsTool] = registeredTools;
+    expect(registeredTools.map(({ name }) => name)).toEqual(["lsp_hover", "lsp_document_symbols"]);
     expect(hoverTool.description).toContain("or `symbol` to look the symbol up by name.");
     expect(documentSymbolsTool.description).not.toContain("`symbol`");
     expect(documentSymbolsTool.description).toEndWith(
@@ -30,27 +30,25 @@ describe("registerTools", () => {
 
   it("skips the tools that are disabled in the options", async () => {
     // Act
-    const { getRegisteredTools } = await registerFakeTools({
+    const { registeredTools } = await registerFakeTools({
       rawOptions: { tools: { lsp_hover: { disabled: true } } },
     });
 
     // Assert
-    const toolNames = getRegisteredTools().map(({ name }) => name);
+    const toolNames = registeredTools.map(({ name }) => name);
     expect(toolNames).not.toContain("lsp_hover");
     expect(toolNames).toContain("lsp_definition");
   });
 
   it("asks for the lsp permission with the tool and file", async () => {
     // Arrange
-    const permissionRequests: Array<unknown> = [];
-    const permission = { assert: async (request: unknown) => void permissionRequests.push(request) };
-    const { projectDirectory, sendToolRequest } = await registerFakeTools({ permission });
+    const { projectDirectory, permission, sendToolRequest } = await registerFakeTools();
 
     // Act
     await sendToolRequest("lsp_document_symbols", { path: "src/a.ts" });
 
     // Assert
-    expect(permissionRequests).toEqual([
+    expect(permission.assertRequests).toEqual([
       {
         sessionID: "session",
         agent: "agent",

@@ -1,8 +1,10 @@
-import type { ServerCapabilities } from "vscode-languageserver-protocol";
+import { HoverRequest } from "vscode-languageserver-protocol";
+import type { ServerCapabilities, TextDocumentPositionParams } from "vscode-languageserver-protocol";
 
 import { LspDocumentStore } from "../../src/lsp/documents.ts";
 import { LspManager } from "../../src/lsp/manager.ts";
 import { LspServerRegistry } from "../../src/lsp/registry.ts";
+import type { LspRequestSender } from "../../src/lsp/types.ts";
 import { LspWorkspaceFinder } from "../../src/lsp/workspace.ts";
 import { parseOptions } from "../../src/options.ts";
 import type {
@@ -91,4 +93,8 @@ export function buildFakeService(
     async (file) => textByFile.get(file) ?? "",
   );
   return { starter, service: new OpencodeLspService(manager, documents) };
+}
+
+export function sendHoverRequest(params: TextDocumentPositionParams, sender: LspRequestSender) {
+  return sender.sendRequest(HoverRequest.type, params);
 }

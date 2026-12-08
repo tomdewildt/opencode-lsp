@@ -4,8 +4,8 @@ import { Show } from "solid-js";
 import type { LspServerState } from "../lsp/types.ts";
 import type { OpencodeTheme } from "../types.ts";
 import { isJsonObject } from "../utils.ts";
-import { EMPTY_OPENCODE_LSP_PLUGIN_SNAPSHOT, OpencodeLspRpc } from "./rpc.ts";
-import type { OpencodeLspPluginServerSnapshot, OpencodeLspPluginSnapshot } from "./rpc.ts";
+import { EMPTY_TUI_SNAPSHOT, TuiRpc } from "./rpc.ts";
+import type { TuiServerSnapshot, TuiSnapshot } from "./rpc.ts";
 
 const LABEL_BY_STATE: Readonly<Record<LspServerState, string>> = {
   idle: "inactive",
@@ -20,15 +20,15 @@ const LABEL_BY_STATE: Readonly<Record<LspServerState, string>> = {
 export function registerSidebar(context: Plugin.Context): () => void {
   // Every tui receives the snapshots of all project directories, so they are kept per project directory.
   const [storage, updateStorage] = context.storage.memory<{
-    snapshotsByProjectDirectory: Record<string, OpencodeLspPluginSnapshot>;
+    snapshotsByProjectDirectory: Record<string, TuiSnapshot>;
   }>("lsp", {
     initial: { snapshotsByProjectDirectory: {} },
   });
-  const rpc = context.client.rpc(OpencodeLspRpc);
+  const rpc = context.client.rpc(TuiRpc);
 
   // Snapshots arrive over the rpc, so one with another shape is dropped.
   const recordSnapshot = (projectDirectory: string, snapshot: unknown): void => {
-    if (!isOpencodeLspPluginSnapshot(snapshot)) {
+    if (!isTuiSnapshot(snapshot)) {
       return;
     }
     updateStorage((draft) => {
@@ -65,10 +65,10 @@ export function registerSidebar(context: Plugin.Context): () => void {
       const snapshot = () => {
         const projectDirectory = context.data.session.get(props.sessionID)?.location.directory;
         if (!projectDirectory) {
-          return EMPTY_OPENCODE_LSP_PLUGIN_SNAPSHOT;
+          return EMPTY_TUI_SNAPSHOT;
         }
         sendSnapshotRequest(projectDirectory);
-        return storage.snapshotsByProjectDirectory[projectDirectory] ?? EMPTY_OPENCODE_LSP_PLUGIN_SNAPSHOT;
+        return storage.snapshotsByProjectDirectory[projectDirectory] ?? EMPTY_TUI_SNAPSHOT;
       };
 
       return (
@@ -104,19 +104,19 @@ function getStateColor(state: LspServerState, theme: OpencodeTheme) {
   return theme.text.muted;
 }
 
-function formatServerName(server: OpencodeLspPluginServerSnapshot): string {
+function formatServerName(server: TuiServerSnapshot): string {
   if (server.workspaceDirectory === ".") {
     return server.serverID;
   }
   return `${server.serverID} ${server.workspaceDirectory}`;
 }
 
-function renderServerRows(snapshot: OpencodeLspPluginSnapshot, theme: OpencodeTheme) {
+function renderServerRows(snapshot: TuiSnapshot, theme: OpencodeTheme) {
   const nameWidth = Math.max(...snapshot.servers.map((server) => formatServerName(server).length)) + 2;
   return snapshot.servers.map((server) => renderServerRow(server, nameWidth, theme));
 }
 
-function renderServerRow(server: OpencodeLspPluginServerSnapshot, nameWidth: number, theme: OpencodeTheme) {
+function renderServerRow(server: TuiServerSnapshot, nameWidth: number, theme: OpencodeTheme) {
   return (
     <text fg={theme.text.muted}>
       {formatServerName(server).padEnd(nameWidth)}
@@ -125,16 +125,16 @@ function renderServerRow(server: OpencodeLspPluginServerSnapshot, nameWidth: num
   );
 }
 
-function isOpencodeLspPluginSnapshot(value: unknown): value is OpencodeLspPluginSnapshot {
+function isTuiSnapshot(value: unknown): value is TuiSnapshot {
   return (
     isJsonObject(value) &&
     typeof value.isEnabled === "boolean" &&
     Array.isArray(value.servers) &&
-    value.servers.every(isOpencodeLspPluginServerSnapshot)
+    value.servers.every(isTuiServerSnapshot)
   );
 }
 
-function isOpencodeLspPluginServerSnapshot(value: unknown): value is OpencodeLspPluginServerSnapshot {
+function isTuiServerSnapshot(value: unknown): value is TuiServerSnapshot {
   return (
     isJsonObject(value) &&
     typeof value.serverID === "string" &&

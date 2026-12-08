@@ -1,18 +1,13 @@
 import { describe, expect, it } from "bun:test";
 
-import { DocumentSymbolRequest, HoverRequest, ReferencesRequest } from "vscode-languageserver-protocol";
-import type { TextDocumentPositionParams } from "vscode-languageserver-protocol";
+import { DocumentSymbolRequest, ReferencesRequest } from "vscode-languageserver-protocol";
 
-import type { LspRequestSender } from "../src/lsp/types.ts";
 import { buildFakeDiagnostic } from "./fixtures/diagnostics.ts";
-import { buildFakeService } from "./fixtures/service.ts";
+import { buildFakeService, sendHoverRequest } from "./fixtures/service.ts";
 import { buildFakeWorkspaceSymbol } from "./fixtures/symbols.ts";
 
 const FILE = "/project/src/a.ts";
 const FILE_URI = "file:///project/src/a.ts";
-
-const sendHoverRequest = (params: TextDocumentPositionParams, sender: LspRequestSender) =>
-  sender.sendRequest(HoverRequest.type, params);
 
 describe("OpencodeLspService", () => {
   it("diagnoses a file with the diagnostics of every server and no failed servers once they settle", async () => {

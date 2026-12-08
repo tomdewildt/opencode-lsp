@@ -265,8 +265,8 @@ describe("registerHooks", () => {
     const content = (await sendHookEvent({
       tool: "edit",
       input: { path: "src/a.ts" },
-      result: { output: {}, content: [{ type: "text", text: "Edited." }] as never },
-    })) as unknown as Array<{ type: string; text: string }>;
+      result: { output: {}, content: [{ type: "text", text: "Edited." }] },
+    })) as Array<{ type: string; text: string }>;
 
     // Assert
     expect(content).toHaveLength(2);
@@ -328,7 +328,7 @@ describe("registerHooks", () => {
     ["a tool that changes no files", "grep", "completed", {}],
     ["a disabled edit hook", "edit", "completed", { hooks: { edit: { disabled: true } } }],
     ["a disabled read hook", "read", "completed", { hooks: { read: { disabled: true } } }],
-  ])("does nothing for %s", async (_, tool, status, rawOptions) => {
+  ] as const)("does nothing for %s", async (_, tool, status, rawOptions) => {
     // Arrange
     const { service, sendHookEvent } = await registerFakeHooks(rawOptions);
 

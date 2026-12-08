@@ -1,46 +1,11 @@
 import { describe, expect, it } from "bun:test";
 import path from "node:path";
 
-import { parseOptions } from "../../src/options.ts";
-import { DEFAULT_TOOL_DEFINITIONS, registerTools } from "../../src/tools/registry.ts";
-import type { ToolDefinition } from "../../src/tools/tool.ts";
+import { DEFAULT_TOOL_DEFINITIONS } from "../../src/tools/registry.ts";
 import { buildFakeDiagnostic } from "../fixtures/diagnostics.ts";
-import { writeFakeProject } from "../fixtures/project.ts";
-import { buildFakeDiagnosedFile, FakeOpencodeLspService } from "../fixtures/service.ts";
+import { buildFakeDiagnosedFile } from "../fixtures/service.ts";
 import { buildFakeWorkspaceSymbol } from "../fixtures/symbols.ts";
-import { buildFakeToolApi, FAKE_TOOL_CONTEXT } from "../fixtures/tool-api.ts";
-
-interface FakeToolsSetup {
-  definitions?: readonly ToolDefinition[];
-  permission?: object;
-  rawOptions?: object;
-}
-
-async function registerFakeTools({
-  definitions = DEFAULT_TOOL_DEFINITIONS,
-  permission = {},
-  rawOptions = {},
-}: FakeToolsSetup = {}) {
-  const projectDirectory = await writeFakeProject({ "src/a.ts": "", "src/b.ts": "" });
-  const service = new FakeOpencodeLspService();
-  const { toolApi, getRegisteredTools } = buildFakeToolApi();
-  await registerTools(
-    definitions,
-    projectDirectory,
-    parseOptions(rawOptions),
-    toolApi,
-    service.getService(),
-    permission as never,
-  );
-
-  const sendToolRequest = async (toolName: string, input: object): Promise<string> => {
-    const tool = getRegisteredTools().find(({ name }) => name === toolName)!;
-    const result = await tool.execute(input as never, FAKE_TOOL_CONTEXT);
-    return String(result.content);
-  };
-
-  return { projectDirectory, service, getRegisteredTools, sendToolRequest };
-}
+import { registerFakeTools } from "../fixtures/tools.ts";
 
 describe("registerTools", () => {
   it("registers the given tools with their input schema, options and descriptions", async () => {

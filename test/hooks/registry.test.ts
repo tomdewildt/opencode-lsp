@@ -1,40 +1,8 @@
 import { describe, expect, it } from "bun:test";
 
-import type { Diagnostic } from "vscode-languageserver-protocol";
-
-import { DEFAULT_HOOK_DEFINITIONS, registerHooks } from "../../src/hooks/registry.ts";
-import { parseOptions } from "../../src/options.ts";
-import type { RelatedFile } from "../../src/service.ts";
-import { buildFakeDiagnostic } from "../fixtures/diagnostics.ts";
-import { buildFakeDiagnosedFile, FakeOpencodeLspService } from "../fixtures/service.ts";
-import { buildFakeToolApi } from "../fixtures/tool-api.ts";
-
-const PROJECT_DIRECTORY = "/project";
-
-function buildDiagnostics(count: number): Diagnostic[] {
-  return Array.from({ length: count }, (_, index) => buildFakeDiagnostic(`error ${index}`, 1, index));
-}
-
-function buildRelatedFile(file: string, diagnosticCount: number, previousDiagnosticCount = 0): RelatedFile {
-  return {
-    file,
-    previousDiagnostics: buildDiagnostics(previousDiagnosticCount),
-    currentDiagnostics: buildDiagnostics(diagnosticCount),
-  };
-}
-
-async function registerFakeHooks(rawOptions: unknown = {}) {
-  const service = new FakeOpencodeLspService();
-  const { toolApi, sendHookEvent } = buildFakeToolApi();
-  await registerHooks(
-    DEFAULT_HOOK_DEFINITIONS,
-    PROJECT_DIRECTORY,
-    parseOptions(rawOptions),
-    toolApi,
-    service.getService(),
-  );
-  return { service, sendHookEvent };
-}
+import { buildFakeDiagnostic, buildFakeDiagnostics } from "../fixtures/diagnostics.ts";
+import { registerFakeHooks } from "../fixtures/hooks.ts";
+import { buildFakeDiagnosedFile, buildFakeRelatedFile } from "../fixtures/service.ts";
 
 describe("registerHooks", () => {
   it("formats the edited file's errors and leaves out its warnings", async () => {
@@ -109,7 +77,7 @@ describe("registerHooks", () => {
     // Arrange
     const { service, sendHookEvent } = await registerFakeHooks();
     service.diagnosticsReport = {
-      diagnosedFiles: [buildFakeDiagnosedFile({ diagnostics: buildDiagnostics(23) })],
+      diagnosedFiles: [buildFakeDiagnosedFile({ diagnostics: buildFakeDiagnostics(23) })],
       relatedFiles: [],
     };
 
@@ -132,7 +100,7 @@ describe("registerHooks", () => {
     // Arrange
     const { service, sendHookEvent } = await registerFakeHooks({ tools: { lsp_diagnostics: { disabled: true } } });
     service.diagnosticsReport = {
-      diagnosedFiles: [buildFakeDiagnosedFile({ diagnostics: buildDiagnostics(23) })],
+      diagnosedFiles: [buildFakeDiagnosedFile({ diagnostics: buildFakeDiagnostics(23) })],
       relatedFiles: [],
     };
 
@@ -216,7 +184,7 @@ describe("registerHooks", () => {
     const { service, sendHookEvent } = await registerFakeHooks();
     service.diagnosticsReport = {
       diagnosedFiles: [buildFakeDiagnosedFile()],
-      relatedFiles: [buildRelatedFile("/project/broken.ts", 1), buildRelatedFile("/project/old.ts", 1, 1)],
+      relatedFiles: [buildFakeRelatedFile("/project/broken.ts", 1), buildFakeRelatedFile("/project/old.ts", 1, 1)],
     };
 
     // Act
@@ -239,7 +207,7 @@ describe("registerHooks", () => {
     const { service, sendHookEvent } = await registerFakeHooks();
     service.diagnosticsReport = {
       diagnosedFiles: [buildFakeDiagnosedFile()],
-      relatedFiles: ["a", "b", "c", "d", "e", "f"].map((name) => buildRelatedFile(`/project/${name}.ts`, 1)),
+      relatedFiles: ["a", "b", "c", "d", "e", "f"].map((name) => buildFakeRelatedFile(`/project/${name}.ts`, 1)),
     };
 
     // Act
@@ -263,9 +231,9 @@ describe("registerHooks", () => {
     service.diagnosticsReport = {
       diagnosedFiles: [buildFakeDiagnosedFile()],
       relatedFiles: [
-        buildRelatedFile("/project/a.ts", 25),
-        buildRelatedFile("/project/b.ts", 25),
-        buildRelatedFile("/project/c.ts", 1),
+        buildFakeRelatedFile("/project/a.ts", 25),
+        buildFakeRelatedFile("/project/b.ts", 25),
+        buildFakeRelatedFile("/project/c.ts", 1),
       ],
     };
 

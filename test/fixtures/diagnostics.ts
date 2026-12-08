@@ -6,6 +6,10 @@ export function buildFakeDiagnostic(message: string, severity?: DiagnosticSeveri
   return { range: { start: { line, character: 0 }, end: { line, character: 1 } }, severity, message };
 }
 
+export function buildFakeDiagnostics(count: number): Diagnostic[] {
+  return Array.from({ length: count }, (_, index) => buildFakeDiagnostic(`error ${index}`, 1, index));
+}
+
 export const FAKE_RUST_URI = "file:///project/src/main.rs";
 export const FAKE_FLYCHECK_PREFIX = "rust-analyzer/flycheck";
 export const FAKE_FLYCHECK = `${FAKE_FLYCHECK_PREFIX}/0`;

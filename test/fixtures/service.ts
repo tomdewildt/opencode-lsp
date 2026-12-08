@@ -10,10 +10,12 @@ import type {
   DiagnoseFilesOptions,
   DiagnosticsReport,
   PositionRequestInput,
+  RelatedFile,
   ToolRequestResult,
 } from "../../src/service.ts";
 import { OpencodeLspService } from "../../src/service.ts";
 import { FakeLspClientStarter } from "./client.ts";
+import { buildFakeDiagnostics } from "./diagnostics.ts";
 import { buildFakeServerDefinition } from "./server.ts";
 
 export class FakeOpencodeLspService {
@@ -59,6 +61,14 @@ export function buildFakeDiagnosedFile(overrides: Partial<DiagnosedFile> = {}): 
     diagnostics: [],
     failedServers: [],
     ...overrides,
+  };
+}
+
+export function buildFakeRelatedFile(file: string, diagnosticCount: number, previousDiagnosticCount = 0): RelatedFile {
+  return {
+    file,
+    previousDiagnostics: buildFakeDiagnostics(previousDiagnosticCount),
+    currentDiagnostics: buildFakeDiagnostics(diagnosticCount),
   };
 }
 

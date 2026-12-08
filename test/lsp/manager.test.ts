@@ -1,152 +1,128 @@
 import { afterEach, describe, expect, it } from "bun:test";
 import path from "node:path";
-import type { ServerDefinition } from "../../src/lsp/definitions/server.ts";
-import { LspManager } from "../../src/lsp/manager.ts";
-import { createFakeProject } from "../fixtures/project.ts";
-import { buildFakeMissingServerDefinition, buildFakeServerDefinition } from "../fixtures/server.ts";
+import { pathToFileURL } from "node:url";
 
-const MANAGERS: LspManager[] = [];
-
-async function createManager(serverDefinitions: ServerDefinition[], fileName = "main.ts") {
-  const projectDirectory = await createFakeProject({ [fileName]: "const a = 1;\n" });
-  const manager = new LspManager(serverDefinitions, projectDirectory, { idleTimeoutMs: 0, diagnosticsTimeoutMs: 500 });
-  MANAGERS.push(manager);
-  return { manager, file: path.join(projectDirectory, fileName) };
-}
-
-function waitForServerError(manager: LspManager): Promise<void> {
-  return new Promise((resolve) => {
-    const resolveOnError = () => {
-      if (manager.getPluginSnapshot().servers[0]?.state === "error") {
-        manager.removeServerChangeListener(resolveOnError);
-        resolve();
-      }
-    };
-    manager.addServerChangeListener(resolveOnError);
-  });
-}
-
-afterEach(async () => {
-  await Promise.all(MANAGERS.splice(0).map((manager) => manager.dispose()));
-});
+import { buildFakeDiagnostic } from "../fixtures/diagnostics.ts";
+import { buildFakeManager, disposeFakeManagers } from "../fixtures/manager.ts";
 
 describe("LspManager", () => {
-  it("starts one server when a file is synced concurrently", async () => {
+  afterEach(async () => {
+    await disposeFakeManagers();
+  });
+
+  it("starts one server per definition and workspace", async () => {
     // Arrange
-    const launchedServerIDs: string[] = [];
-    const { manager, file } = await createManager([buildFakeServerDefinition("push", launchedServerIDs)]);
+    const { manager, starter, projectDirectory } = await buildFakeManager(["alpha", "beta"]);
+    const file = path.join(projectDirectory, "packages/web/app.ts");
 
     // Act
-    await Promise.all([manager.syncFileToServers(file, false), manager.syncFileToServers(file, false)]);
+    const [firstServers, secondServers] = await Promise.all([
+      manager.startServersForFile(file),
+      manager.startServersForFile(file),
+    ]);
 
     // Assert
-    expect(launchedServerIDs).toEqual(["fake-push"]);
-    expect(manager.getPluginSnapshot().servers).toEqual([
-      { id: "fake-push", workspaceDirectory: ".", state: "connected" },
+    expect(starter.startedServerIDs.toSorted()).toEqual(["alpha", "beta"]);
+    expect(secondServers).toEqual(firstServers);
+  });
+
+  it("starts another server for a file in another workspace", async () => {
+    // Arrange
+    const { manager, projectDirectory } = await buildFakeManager();
+
+    // Act
+    await manager.startServersForFile(path.join(projectDirectory, "packages/web/app.ts"));
+    await manager.startServersForFile(path.join(projectDirectory, "packages/api/app.ts"));
+
+    // Assert
+    expect(
+      manager.getServerStatuses().map((status) => path.relative(projectDirectory, status.workspaceDirectory)),
+    ).toEqual(["packages/api", "packages/web"]);
+  });
+
+  it("starts no server for a file outside the project", async () => {
+    // Arrange
+    const { manager, starter } = await buildFakeManager();
+
+    // Act
+    const servers = await manager.startServersForFile("/elsewhere/main.ts");
+
+    // Assert
+    expect(servers).toEqual([]);
+    expect(starter.startedServerIDs).toEqual([]);
+  });
+
+  it("starts no server for a file no definition handles", async () => {
+    // Arrange
+    const { manager, projectDirectory } = await buildFakeManager();
+
+    // Act
+    const servers = await manager.startServersForFile(path.join(projectDirectory, "README.md"));
+
+    // Assert
+    expect(servers).toEqual([]);
+  });
+
+  it("sorts the server statuses by server and workspace", async () => {
+    // Arrange
+    const { manager, projectDirectory } = await buildFakeManager(["beta", "alpha"]);
+
+    // Act
+    await manager.startServersForFile(path.join(projectDirectory, "main.ts"));
+
+    // Assert
+    expect(manager.getServerStatuses()).toEqual([
+      { serverID: "alpha", workspaceDirectory: projectDirectory, state: "ready" },
+      { serverID: "beta", workspaceDirectory: projectDirectory, state: "ready" },
     ]);
   });
 
-  it("collects diagnostics after a sync", async () => {
+  it("tells its status listeners when a server changes state", async () => {
     // Arrange
-    const { manager, file } = await createManager([buildFakeServerDefinition("push")]);
-
-    // Act
-    const syncResult = await manager.syncFileToServers(file, true);
-
-    // Assert
-    expect(syncResult.clients.map((client) => client.serverID)).toEqual(["fake-push"]);
-    expect(syncResult.failures).toEqual([]);
-    expect(manager.getDiagnosticsForFile(file).map((diagnostic) => diagnostic.message)).toEqual(["version 0"]);
-  });
-
-  it("reports a failure for servers that send no diagnostics", async () => {
-    // Arrange
-    const { manager, file } = await createManager([buildFakeServerDefinition("silent")]);
-
-    // Act
-    const syncResult = await manager.syncFileToServers(file, true);
-
-    // Assert
-    expect(syncResult.failures).toEqual([{ serverID: "fake-silent", reason: "did not respond within 0.5s" }]);
-  });
-
-  it("marks servers without a binary as unavailable and does not retry them", async () => {
-    // Arrange
-    const launchedServerIDs: string[] = [];
-    const { manager, file } = await createManager([buildFakeMissingServerDefinition(launchedServerIDs)]);
-
-    // Act
-    await manager.syncFileToServers(file, false);
-    const syncResult = await manager.syncFileToServers(file, false);
-
-    // Assert
-    expect(launchedServerIDs).toEqual(["missing"]);
-    expect(syncResult).toEqual({
-      clients: [],
-      unavailableServers: [{ serverID: "missing", reason: "missing-lsp not found" }],
-      failures: [],
+    const { manager, projectDirectory } = await buildFakeManager();
+    let statusChangeCount = 0;
+    manager.addServerStatusListener(() => {
+      statusChangeCount += 1;
     });
-    expect(manager.getPluginSnapshot().servers).toEqual([
-      { id: "missing", workspaceDirectory: ".", state: "unavailable", reason: "missing-lsp not found" },
-    ]);
-  });
-
-  it("restarts a crashed server three times and then gives up", async () => {
-    // Arrange
-    const launchedServerIDs: string[] = [];
-    const { manager, file } = await createManager([buildFakeServerDefinition("crash", launchedServerIDs)]);
 
     // Act
-    for (let attempt = 0; attempt < 4; attempt++) {
-      const serverError = waitForServerError(manager);
-      await manager.syncFileToServers(file, false);
-      await serverError;
-    }
+    await manager.startServersForFile(path.join(projectDirectory, "main.ts"));
 
     // Assert
-    expect(launchedServerIDs).toHaveLength(4);
-
-    // Act
-    const syncResult = await manager.syncFileToServers(file, false);
-
-    // Assert
-    expect(syncResult.failures).toEqual([{ serverID: "fake-crash", reason: "crashed 4 times" }]);
-    expect(launchedServerIDs).toHaveLength(4);
+    expect(statusChangeCount).toBe(2);
   });
 
-  it("handles files whose name starts with two dots", async () => {
+  it("returns a file's diagnostics once when several servers report them", async () => {
     // Arrange
-    const launchedServerIDs: string[] = [];
-    const { manager, file } = await createManager([buildFakeServerDefinition("push", launchedServerIDs)], "..main.ts");
+    const { manager, starter, projectDirectory } = await buildFakeManager(["alpha", "beta"]);
+    const file = path.join(projectDirectory, "main.ts");
+    const uri = pathToFileURL(file).href;
+    const diagnostic = buildFakeDiagnostic("x");
+    const otherDiagnostic = { ...diagnostic, message: "y" };
+    await manager.startServersForFile(file);
+    starter.clients[0]!.recordDiagnostics(uri, [diagnostic]);
+    starter.clients[1]!.recordDiagnostics(uri, [diagnostic, otherDiagnostic]);
 
     // Act
-    await manager.syncFileToServers(file, false);
+    const diagnostics = manager.getDiagnosticsForUri(uri);
 
     // Assert
-    expect(launchedServerIDs).toEqual(["fake-push"]);
+    expect(diagnostics).toEqual([diagnostic, otherDiagnostic]);
   });
 
-  it("stops a server that finishes starting after the manager was disposed", async () => {
+  it("disposes its servers and starts no new ones once disposed", async () => {
     // Arrange
-    const { manager, file } = await createManager([buildFakeServerDefinition("push")]);
-    const syncResult = manager.syncFileToServers(file, false);
+    const { manager, starter, projectDirectory } = await buildFakeManager();
+    const file = path.join(projectDirectory, "main.ts");
+    await manager.startServersForFile(file);
 
     // Act
     await manager.dispose();
+    const servers = await manager.startServersForFile(file);
 
     // Assert
-    expect((await syncResult).clients).toEqual([]);
-  });
-
-  it("ignores files outside the project directory", async () => {
-    // Arrange
-    const launchedServerIDs: string[] = [];
-    const { manager } = await createManager([buildFakeServerDefinition("push", launchedServerIDs)]);
-
-    // Act
-    await manager.syncFileToServers("/elsewhere/main.ts", false);
-
-    // Assert
-    expect(launchedServerIDs).toEqual([]);
+    expect(starter.clients[0]!.isDisposed).toBe(true);
+    expect(servers).toEqual([]);
+    expect(manager.getServerStatuses()).toEqual([]);
   });
 });

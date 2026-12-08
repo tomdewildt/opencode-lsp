@@ -1,5 +1,4 @@
-import { getMarkerDirectoryForFileOrDefault } from "../workspace.ts";
-import { buildBinaryNotFound, buildLaunchConfig, findBinary, type ServerDefinition } from "./server.ts";
+import type { LspServerDefinition } from "../types.ts";
 
 const PYRIGHT_EXTENSIONS = [".py", ".pyi"];
 const PYRIGHT_WORKSPACE_FILES = [
@@ -11,13 +10,11 @@ const PYRIGHT_WORKSPACE_FILES = [
   "pyrightconfig.json",
 ];
 
-export const pyright: ServerDefinition = {
+export const pyright: LspServerDefinition = {
   id: "pyright",
   extensions: PYRIGHT_EXTENSIONS,
-  findWorkspaceDirectory: (file, projectDirectory) =>
-    getMarkerDirectoryForFileOrDefault(file, projectDirectory, PYRIGHT_WORKSPACE_FILES),
-  async findLaunchConfig(workspaceDirectory) {
-    const binary = await findBinary("pyright-langserver", workspaceDirectory);
-    return binary ? buildLaunchConfig(binary, ["--stdio"]) : buildBinaryNotFound("pyright-langserver");
-  },
+  findWorkspaceDirectory: (file, workspaceFinder) =>
+    workspaceFinder.findWorkspaceDirectoryForFile(file, PYRIGHT_WORKSPACE_FILES),
+  findLaunchConfig: (workspaceDirectory, binaryFinder) =>
+    binaryFinder.findLaunchConfig("pyright-langserver", workspaceDirectory, ["--stdio"]),
 };

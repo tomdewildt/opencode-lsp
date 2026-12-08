@@ -1,29 +1,35 @@
-import type { Plugin } from "@opencode/plugin";
+import type { OpencodeTool, OpencodeToolApi } from "../../src/types.ts";
+
+export const FAKE_TOOL_CONTEXT = { sessionID: "session", agent: "agent", messageID: "message", id: "call" } as never;
 
 interface FakeToolCallEvent {
   status: string;
   tool: string;
   input: unknown;
-  result: { output: unknown; content: string };
+  result: { output: unknown; content: string; metadata?: unknown };
 }
 
 export function buildFakeToolApi() {
-  let registeredHook: ((event: FakeToolCallEvent) => Promise<void> | void) | undefined;
+  const registeredHooks: ((event: FakeToolCallEvent) => Promise<void> | void)[] = [];
+  const registeredTools: OpencodeTool[] = [];
   const toolApi = {
     hook: async (_name: string, handler: (event: FakeToolCallEvent) => Promise<void> | void) => {
-      registeredHook = handler;
+      registeredHooks.push(handler);
       return { dispose: async () => undefined };
     },
-  } as unknown as Plugin.Context["tool"];
+    transform: async (edit: (editor: { add: (tool: OpencodeTool) => void }) => void) => {
+      edit({ add: (tool) => registeredTools.push(tool) });
+      return { dispose: async () => undefined };
+    },
+  } as unknown as OpencodeToolApi;
 
-  const runHook = async (event: Omit<FakeToolCallEvent, "status">): Promise<string> => {
-    const toolCallEvent = { status: "completed", ...event };
-    await registeredHook!(toolCallEvent);
-    return toolCallEvent.result.content;
+  const sendHookEvent = async (event: Omit<FakeToolCallEvent, "status">, status = "completed"): Promise<string> => {
+    const toolEvent = { status, ...event };
+    for (const hook of registeredHooks) {
+      await hook(toolEvent);
+    }
+    return toolEvent.result.content;
   };
 
-  return { toolApi, runHook };
+  return { toolApi, sendHookEvent, getRegisteredTools: () => registeredTools };
 }
-
-export const FAKE_TOOL_CONTEXT = { sessionID: "session", agent: "agent", messageID: "message", id: "call" } as never;
-export const FAKE_TOOL_PERMISSION = {} as never;

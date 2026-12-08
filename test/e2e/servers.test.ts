@@ -1,32 +1,12 @@
 import { afterAll, describe, expect, it } from "bun:test";
 import path from "node:path";
-import { TextDocument } from "vscode-languageserver-textdocument";
-import { LspManager } from "../../src/lsp/manager.ts";
-import { buildTools, type OpencodeTool } from "../../src/tools/builder.ts";
-import { DEFAULT_TOOL_DEFINITIONS } from "../../src/tools/registry.ts";
-import { E2E_BIN_DIRECTORIES, E2E_LEGACY_NODE_MODULES, E2E_NODE_MODULES } from "./environment.ts";
-import { createFakeProject } from "./fixtures/project.ts";
-import { FAKE_TOOL_CONTEXT, FAKE_TOOL_PERMISSION } from "./fixtures/tool-api.ts";
 
-// Add the E2E bin directories to the PATH so that the language servers can be found.
+import { E2E_BIN_DIRECTORIES, E2E_LEGACY_NODE_MODULES, E2E_NODE_MODULES } from "./environment.ts";
+import { disposePlugins, sendHoverRequest, sendToolRequest, startPlugin, type TestCase } from "./fixtures/plugin.ts";
+import { writeFakeProject } from "./fixtures/project.ts";
+
 process.env.PATH = [...E2E_BIN_DIRECTORIES, process.env.PATH].join(path.delimiter);
 
-export interface TestCase {
-  testName: string;
-  serverID: string;
-  filePath: string;
-  fixtureName?: string;
-  expectedDiagnosticMessage?: string;
-  absentDiagnosticMessage?: string;
-  symbolName?: string;
-  isSymbolLookupByPosition?: boolean;
-  nodeModulesDirectory?: string;
-  pluginOptions?: object;
-}
-
-const MANAGERS: LspManager[] = [];
-const DIAGNOSTICS_TIMEOUT_MS = 30_000;
-const TEST_TIMEOUT_MS = 120_000;
 const TEST_CASES: TestCase[] = [
   {
     testName: "ansible",
@@ -148,25 +128,13 @@ const TEST_CASES: TestCase[] = [
     nodeModulesDirectory: E2E_LEGACY_NODE_MODULES,
   },
 ];
+const TEST_TIMEOUT_MS = 120_000;
 
-async function executeToolByName(opencodeTools: OpencodeTool[], toolName: string, toolInput: object): Promise<string> {
-  const opencodeTool = opencodeTools.find(({ name }) => name === toolName)!;
-  const toolResult = await opencodeTool.execute(toolInput as never, FAKE_TOOL_CONTEXT);
-  return String(toolResult.content);
-}
-
-function findToolInputPosition(fileText: string, symbolName: string) {
-  const { line, character } = TextDocument.create("", "", 0, fileText).positionAt(fileText.indexOf(symbolName));
-  return { line: line + 1, character: character + 1 };
-}
-
-afterAll(async () => {
-  await Promise.all(MANAGERS.map((manager) => manager.dispose()));
-});
+afterAll(disposePlugins);
 
 describe("language servers", async () => {
-  for (const { testCase, projectDirectory, definition, file, unavailableReason } of await Promise.all(
-    TEST_CASES.map(createFakeProject),
+  for (const { testCase, projectDirectory, file, unavailableReason } of await Promise.all(
+    TEST_CASES.map(writeFakeProject),
   )) {
     const skippedNote = unavailableReason ? ` (skipped: ${unavailableReason})` : "";
 
@@ -174,45 +142,28 @@ describe("language servers", async () => {
       `${testCase.testName} reports diagnostics and answers requests${skippedNote}`,
       async () => {
         // Arrange
-        const manager = new LspManager([definition], projectDirectory, {
-          idleTimeoutMs: 0,
-          diagnosticsTimeoutMs: DIAGNOSTICS_TIMEOUT_MS,
-        });
-        MANAGERS.push(manager);
+        const { sendHookEvent, getRegisteredTools } = await startPlugin(testCase, projectDirectory);
 
         // Act
-        const syncResult = await manager.syncFileToServers(file, true);
-        const diagnosticsText = manager
-          .getDiagnosticsForFile(file)
-          .map((diagnostic) => diagnostic.message)
-          .join("\n")
-          .toLowerCase();
+        const reportText = await sendHookEvent({
+          tool: "edit",
+          input: { path: file },
+          result: { output: {}, content: "" },
+        });
 
         // Assert
-        expect(syncResult.failures).toEqual([]);
+        expect(reportText).not.toContain("are incomplete");
         if (testCase.expectedDiagnosticMessage !== undefined) {
-          expect(diagnosticsText).toContain(testCase.expectedDiagnosticMessage.toLowerCase());
+          expect(reportText.toLowerCase()).toContain(testCase.expectedDiagnosticMessage.toLowerCase());
         }
         if (testCase.absentDiagnosticMessage !== undefined) {
-          expect(diagnosticsText).not.toContain(testCase.absentDiagnosticMessage.toLowerCase());
+          expect(reportText.toLowerCase()).not.toContain(testCase.absentDiagnosticMessage.toLowerCase());
         }
 
         // Act
-        const [client] = syncResult.clients;
-        const opencodeTools = buildTools(DEFAULT_TOOL_DEFINITIONS, manager, projectDirectory, FAKE_TOOL_PERMISSION);
-        let hoverText: string | undefined;
-        let documentSymbolsText: string | undefined;
-        if (testCase.symbolName && client!.hasCapability("hoverProvider")) {
-          const isLookupBySymbol =
-            client!.hasCapability("workspaceSymbolProvider") && !testCase.isSymbolLookupByPosition;
-          const hoverInput = isLookupBySymbol
-            ? { path: file, symbol: testCase.symbolName }
-            : { path: file, ...findToolInputPosition(await Bun.file(file).text(), testCase.symbolName) };
-          hoverText = await executeToolByName(opencodeTools, "lsp_hover", hoverInput);
-        }
-        if (client!.hasCapability("documentSymbolProvider")) {
-          documentSymbolsText = await executeToolByName(opencodeTools, "lsp_document_symbols", { path: file });
-        }
+        const tools = getRegisteredTools();
+        const hoverText = await sendHoverRequest(testCase, file, tools);
+        const documentSymbolsText = await sendToolRequest("lsp_document_symbols", { path: file }, tools);
 
         // Assert
         if (hoverText !== undefined) {

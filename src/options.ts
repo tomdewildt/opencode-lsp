@@ -1,6 +1,15 @@
 import { DiagnosticSeverity } from "vscode-languageserver-protocol";
 
-export interface ServerOverride {
+const DEFAULT_IDLE_TIMEOUT_MS = 600_000;
+const DEFAULT_DIAGNOSTICS_TIMEOUT_MS = 5000;
+const SEVERITY_BY_NAME: Readonly<Record<string, DiagnosticSeverity>> = {
+  error: DiagnosticSeverity.Error,
+  warning: DiagnosticSeverity.Warning,
+  info: DiagnosticSeverity.Information,
+  hint: DiagnosticSeverity.Hint,
+};
+
+export interface OpencodeLspServerOverride {
   disabled?: boolean;
   command?: string[];
   extensions?: string[];
@@ -8,32 +17,37 @@ export interface ServerOverride {
   options?: Record<string, unknown>;
 }
 
-export interface HookOverride {
+export interface OpencodeLspHookOverride {
   disabled?: boolean;
 }
 
-export interface ToolOverride {
+export interface OpencodeLspToolOverride {
   disabled?: boolean;
 }
 
-export interface Options {
+export interface OpencodeLspOptions {
   enabled: boolean;
   severity: DiagnosticSeverity;
   diagnosticsTimeoutMs: number;
   idleTimeoutMs: number;
-  servers: Record<string, ServerOverride>;
-  hooks: Record<string, HookOverride>;
-  tools: Record<string, ToolOverride>;
+  servers: Record<string, OpencodeLspServerOverride>;
+  hooks: Record<string, OpencodeLspHookOverride>;
+  tools: Record<string, OpencodeLspToolOverride>;
 }
 
-const SEVERITY_BY_NAME: Readonly<Record<string, DiagnosticSeverity>> = {
-  error: DiagnosticSeverity.Error,
-  warning: DiagnosticSeverity.Warning,
-  info: DiagnosticSeverity.Information,
-  hint: DiagnosticSeverity.Hint,
-};
-const DEFAULT_IDLE_TIMEOUT_MS = 600_000;
-const DEFAULT_DIAGNOSTICS_TIMEOUT_MS = 5000;
+export function parseOptions(raw: unknown): OpencodeLspOptions {
+  const options = isRecord(raw) ? raw : {};
+
+  return {
+    enabled: options.enabled !== false,
+    severity: parseSeverity(options.severity),
+    diagnosticsTimeoutMs: parseNonNegativeNumber(options.diagnosticsTimeout, DEFAULT_DIAGNOSTICS_TIMEOUT_MS),
+    idleTimeoutMs: parseNonNegativeNumber(options.idleTimeout, DEFAULT_IDLE_TIMEOUT_MS),
+    servers: parseServerOverrides(options.servers),
+    hooks: parseDisabledOverrides(options.hooks),
+    tools: parseDisabledOverrides(options.tools),
+  };
+}
 
 function isRecord(value: unknown): value is Record<string, unknown> {
   return typeof value === "object" && value !== null && !Array.isArray(value);
@@ -47,70 +61,65 @@ function isStringRecord(value: unknown): value is Record<string, string> {
   return isRecord(value) && Object.values(value).every((item) => typeof item === "string");
 }
 
-function parseNonNegativeNumber(value: unknown, fallback: number): number {
-  return typeof value === "number" && Number.isFinite(value) && value >= 0 ? value : fallback;
-}
-
-function parseServer(value: unknown): ServerOverride | undefined {
+function parseDisabledOverrides(value: unknown): Record<string, OpencodeLspHookOverride | OpencodeLspToolOverride> {
+  const overrides: Record<string, OpencodeLspHookOverride | OpencodeLspToolOverride> = {};
   if (!isRecord(value)) {
-    return undefined;
+    return overrides;
   }
 
-  const server: ServerOverride = {};
+  for (const [name, entry] of Object.entries(value)) {
+    if (isRecord(entry)) {
+      overrides[name] = { disabled: entry.disabled === true };
+    }
+  }
+  return overrides;
+}
+
+function parseNonNegativeNumber(value: unknown, fallback: number): number {
+  if (typeof value !== "number" || !Number.isFinite(value) || value < 0) {
+    return fallback;
+  }
+  return value;
+}
+
+function parseServerOverride(value: Record<string, unknown>): OpencodeLspServerOverride {
+  const override: OpencodeLspServerOverride = {};
   if (value.disabled === true) {
-    server.disabled = true;
+    override.disabled = true;
   }
   if (isStringArray(value.command) && value.command.length > 0) {
-    server.command = value.command;
+    override.command = value.command;
   }
   if (isStringArray(value.extensions)) {
-    server.extensions = value.extensions;
+    override.extensions = value.extensions;
   }
   if (isStringRecord(value.env)) {
-    server.env = value.env;
+    override.env = value.env;
   }
   if (isRecord(value.options)) {
-    server.options = value.options;
+    override.options = value.options;
   }
 
-  return server;
+  return override;
 }
 
-function parseServers(value: unknown): Record<string, ServerOverride> {
+function parseServerOverrides(value: unknown): Record<string, OpencodeLspServerOverride> {
+  const overrides: Record<string, OpencodeLspServerOverride> = {};
   if (!isRecord(value)) {
-    return {};
+    return overrides;
   }
 
-  return Object.fromEntries(
-    Object.entries(value).flatMap(([id, entry]) => {
-      const server = parseServer(entry);
-      return server ? [[id, server]] : [];
-    }),
-  );
-}
-
-export function parseOptions(raw: unknown): Options {
-  const options = isRecord(raw) ? raw : {};
-
-  return {
-    enabled: options.enabled !== false,
-    severity: (typeof options.severity === "string" && SEVERITY_BY_NAME[options.severity]) || DiagnosticSeverity.Error,
-    diagnosticsTimeoutMs: parseNonNegativeNumber(options.diagnosticsTimeout, DEFAULT_DIAGNOSTICS_TIMEOUT_MS),
-    idleTimeoutMs: parseNonNegativeNumber(options.idleTimeout, DEFAULT_IDLE_TIMEOUT_MS),
-    servers: parseServers(options.servers),
-    tools: parseDisabledOverrides(options.tools),
-    hooks: parseDisabledOverrides(options.hooks),
-  };
-}
-
-function parseDisabledOverrides(value: unknown): Record<string, HookOverride | ToolOverride> {
-  if (!isRecord(value)) {
-    return {};
+  for (const [serverID, entry] of Object.entries(value)) {
+    if (isRecord(entry)) {
+      overrides[serverID] = parseServerOverride(entry);
+    }
   }
+  return overrides;
+}
 
-  return Object.fromEntries(
-    Object.entries(value).flatMap(([name, entry]) =>
-      isRecord(entry) ? [[name, entry.disabled === true ? { disabled: true } : {}]] : [],
-    ),
-  );
+function parseSeverity(value: unknown): DiagnosticSeverity {
+  if (typeof value !== "string") {
+    return DiagnosticSeverity.Error;
+  }
+  return SEVERITY_BY_NAME[value] ?? DiagnosticSeverity.Error;
 }

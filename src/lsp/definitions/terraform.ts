@@ -1,16 +1,13 @@
-import { getMarkerDirectoryForFileOrDefault } from "../workspace.ts";
-import { buildBinaryNotFound, buildLaunchConfig, findBinary, type ServerDefinition } from "./server.ts";
+import type { LspServerDefinition } from "../types.ts";
 
 const TERRAFORM_EXTENSIONS = [".tf", ".tfvars"];
 const TERRAFORM_WORKSPACE_FILES = [".terraform.lock.hcl", "terraform.tfstate", "*.tf"];
 
-export const terraform: ServerDefinition = {
+export const terraform: LspServerDefinition = {
   id: "terraform",
   extensions: TERRAFORM_EXTENSIONS,
-  findWorkspaceDirectory: (file, projectDirectory) =>
-    getMarkerDirectoryForFileOrDefault(file, projectDirectory, TERRAFORM_WORKSPACE_FILES),
-  async findLaunchConfig(workspaceDirectory) {
-    const binary = await findBinary("terraform-ls", workspaceDirectory);
-    return binary ? buildLaunchConfig(binary, ["serve"]) : buildBinaryNotFound("terraform-ls");
-  },
+  findWorkspaceDirectory: (file, workspaceFinder) =>
+    workspaceFinder.findWorkspaceDirectoryForFile(file, TERRAFORM_WORKSPACE_FILES),
+  findLaunchConfig: (workspaceDirectory, binaryFinder) =>
+    binaryFinder.findLaunchConfig("terraform-ls", workspaceDirectory, ["serve"]),
 };

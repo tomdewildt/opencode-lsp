@@ -1,44 +1,25 @@
 import { afterAll, beforeAll, describe, expect, it } from "bun:test";
 import path from "node:path";
-import type { ServerDefinition } from "../../src/lsp/definitions/server.ts";
+
+import { LspBinaryFinder } from "../../src/lsp/binaries.ts";
 import { LANGUAGE_IDS } from "../../src/lsp/language.ts";
-import { DEFAULT_SERVER_DEFINITIONS, getServerDefinitions } from "../../src/lsp/registry.ts";
+import { DEFAULT_SERVER_DEFINITIONS, LspServerRegistry } from "../../src/lsp/registry.ts";
+import { LspWorkspaceFinder } from "../../src/lsp/workspace.ts";
 import { parseOptions } from "../../src/options.ts";
-import { createFakeProject } from "../fixtures/project.ts";
-import { createFakeServerBinDirectory, FAKE_SERVER_DEFINITIONS } from "../fixtures/server.ts";
+import { writeFakeProject } from "../fixtures/project.ts";
+import { findDefaultProtocolConfig, findDefinition, getServerIDs } from "../fixtures/registry.ts";
+import { writeFakeServerBinDirectory, FAKE_SERVER_DEFINITIONS } from "../fixtures/server.ts";
 
-function getServerIDs(serverDefinitions: readonly ServerDefinition[]): string[] {
-  return serverDefinitions.map((serverDefinition) => serverDefinition.id);
-}
-
-function findServerDefinition(serverDefinitions: readonly ServerDefinition[], serverID: string) {
-  return serverDefinitions.find((serverDefinition) => serverDefinition.id === serverID);
-}
-
-async function findDefaultLaunchConfig(
-  projectDirectory: string,
-  serverID: string,
-  serverOverrides: Record<string, unknown> = {},
-) {
-  const options = parseOptions({ servers: { ty: {}, ...serverOverrides } });
-  const definition = findServerDefinition(getServerDefinitions(DEFAULT_SERVER_DEFINITIONS, options), serverID);
-  const launchConfig = await definition!.findLaunchConfig(projectDirectory, projectDirectory);
-  if ("reason" in launchConfig) {
-    throw new Error(`${serverID} has no launch config: ${launchConfig.reason}`);
-  }
-  return launchConfig;
-}
-
-describe("getServerDefinitions", () => {
+describe("LspServerRegistry", () => {
   it("leaves servers that are disabled by default off", () => {
     // Arrange
     const options = parseOptions({});
 
     // Act
-    const serverDefinitions = getServerDefinitions(FAKE_SERVER_DEFINITIONS, options);
+    const definitions = new LspServerRegistry(FAKE_SERVER_DEFINITIONS, options).getDefinitions();
 
     // Assert
-    expect(getServerIDs(serverDefinitions)).toEqual(["pyright", "rust"]);
+    expect(getServerIDs(definitions)).toEqual(["pyright", "rust"]);
   });
 
   it("replaces pyright when ty is enabled", () => {
@@ -46,10 +27,10 @@ describe("getServerDefinitions", () => {
     const options = parseOptions({ servers: { ty: {} } });
 
     // Act
-    const serverDefinitions = getServerDefinitions(FAKE_SERVER_DEFINITIONS, options);
+    const definitions = new LspServerRegistry(FAKE_SERVER_DEFINITIONS, options).getDefinitions();
 
     // Assert
-    expect(getServerIDs(serverDefinitions)).toEqual(["ty", "rust"]);
+    expect(getServerIDs(definitions)).toEqual(["ty", "rust"]);
   });
 
   it("removes disabled servers", () => {
@@ -57,13 +38,13 @@ describe("getServerDefinitions", () => {
     const options = parseOptions({ servers: { rust: { disabled: true } } });
 
     // Act
-    const serverDefinitions = getServerDefinitions(FAKE_SERVER_DEFINITIONS, options);
+    const definitions = new LspServerRegistry(FAKE_SERVER_DEFINITIONS, options).getDefinitions();
 
     // Assert
-    expect(getServerIDs(serverDefinitions)).toEqual(["pyright"]);
+    expect(getServerIDs(definitions)).toEqual(["pyright"]);
   });
 
-  it("merges env and options into a default server launch", async () => {
+  it("merges env into the process config and options into the initialization options", async () => {
     // Arrange
     const options = parseOptions({
       servers: {
@@ -72,15 +53,20 @@ describe("getServerDefinitions", () => {
     });
 
     // Act
-    const pyrightDefinition = findServerDefinition(getServerDefinitions(FAKE_SERVER_DEFINITIONS, options), "pyright")!;
-    const launchConfig = await pyrightDefinition.findLaunchConfig("/project", "/project");
+    const definition = findDefinition(
+      new LspServerRegistry(FAKE_SERVER_DEFINITIONS, options).getDefinitions(),
+      "pyright",
+    )!;
+    const result = await definition.findLaunchConfig("/project", new LspBinaryFinder({}));
 
     // Assert
-    expect(launchConfig).toEqual({
-      command: ["pyright-langserver", "--stdio"],
-      env: { A: "1" },
-      initialization: { mode: "default", extra: true },
-      settings: { python: { pythonPath: "/venv" } },
+    expect(result).toEqual({
+      status: "ok",
+      process: { command: ["pyright-langserver", "--stdio"], env: { A: "1" } },
+      protocol: {
+        initializationOptions: { mode: "default", extra: true },
+        workspaceConfiguration: { python: { pythonPath: "/venv" } },
+      },
     });
   });
 
@@ -89,31 +75,60 @@ describe("getServerDefinitions", () => {
     const options = parseOptions({ servers: { rust: { command: ["/opt/rust-analyzer"] } } });
 
     // Act
-    const rustDefinition = findServerDefinition(getServerDefinitions(FAKE_SERVER_DEFINITIONS, options), "rust")!;
-    const launchConfig = await rustDefinition.findLaunchConfig("/project", "/project");
+    const definition = findDefinition(
+      new LspServerRegistry(FAKE_SERVER_DEFINITIONS, options).getDefinitions(),
+      "rust",
+    )!;
+    const result = await definition.findLaunchConfig("/project", new LspBinaryFinder({}));
 
     // Assert
-    expect(launchConfig).toEqual({ command: ["/opt/rust-analyzer"] });
+    expect(result).toEqual({
+      status: "ok",
+      process: { command: ["/opt/rust-analyzer"], env: undefined },
+      protocol: { initializationOptions: undefined },
+    });
   });
 
-  it("adds custom servers and drops ones without a command", async () => {
+  it("finds the definitions that handle a file by its extension", () => {
+    // Arrange
+    const registry = new LspServerRegistry(
+      FAKE_SERVER_DEFINITIONS,
+      parseOptions({ servers: { custom: { command: ["custom"], extensions: [] } } }),
+    );
+
+    // Act
+    const definitions = registry.getDefinitionsForFile("/project/main.rs");
+
+    // Assert
+    expect(getServerIDs(definitions)).toEqual(["rust", "custom"]);
+  });
+
+  it("adds custom servers and drops ones without a command", () => {
     // Arrange
     const options = parseOptions({
       servers: { custom: { command: ["custom", "--stdio"], extensions: [".x"] }, empty: { extensions: [".y"] } },
     });
 
     // Act
-    const serverDefinitions = getServerDefinitions(FAKE_SERVER_DEFINITIONS, options);
+    const definitions = new LspServerRegistry(FAKE_SERVER_DEFINITIONS, options).getDefinitions();
 
     // Assert
-    expect(getServerIDs(serverDefinitions)).toEqual(["pyright", "rust", "custom"]);
+    expect(getServerIDs(definitions)).toEqual(["pyright", "rust", "custom"]);
+  });
+
+  it("uses the project directory as the workspace of a custom server", async () => {
+    // Arrange
+    const options = parseOptions({ servers: { custom: { command: ["custom"], extensions: [".x"] } } });
+    const definition = findDefinition(
+      new LspServerRegistry(FAKE_SERVER_DEFINITIONS, options).getDefinitions(),
+      "custom",
+    )!;
 
     // Act
-    const customDefinition = findServerDefinition(serverDefinitions, "custom")!;
-    const customWorkspaceDirectory = await customDefinition.findWorkspaceDirectory("/project/src/a.x", "/project");
+    const directory = await definition.findWorkspaceDirectory("/project/src/a.x", new LspWorkspaceFinder("/project"));
 
     // Assert
-    expect(customWorkspaceDirectory).toBe("/project");
+    expect(directory).toBe("/project");
   });
 });
 
@@ -121,7 +136,7 @@ describe("DEFAULT_SERVER_DEFINITIONS", () => {
   it("has a language id for every extension a server handles", () => {
     // Assert
     for (const definition of DEFAULT_SERVER_DEFINITIONS) {
-      for (const extension of definition.extensions) {
+      for (const extension of definition.extensions === "all" ? [] : definition.extensions) {
         expect(LANGUAGE_IDS[extension], `${definition.id} ${extension}`).toBeDefined();
       }
     }
@@ -143,59 +158,63 @@ describe("DEFAULT_SERVER_DEFINITIONS launch configs", () => {
   const SERVER_IDS_WITHOUT_PYRIGHT = DEFAULT_SERVER_DEFINITIONS.map((definition) => definition.id).filter(
     (id) => id !== "pyright",
   );
-  // vscode-eslint needs client settings to run at all. They are plumbing, not defaults users override.
-  const SERVER_IDS_WITHOUT_SETTINGS = SERVER_IDS_WITHOUT_PYRIGHT.filter((id) => id !== "eslint");
+  // vscode-eslint needs a workspace configuration to run at all. It is plumbing, not defaults users override.
+  const SERVER_IDS_WITHOUT_WORKSPACE_CONFIGURATION = SERVER_IDS_WITHOUT_PYRIGHT.filter((id) => id !== "eslint");
 
   let projectDirectory = "";
   let originalPath = "";
 
   beforeAll(async () => {
-    projectDirectory = await createFakeProject({
+    projectDirectory = await writeFakeProject({
       "node_modules/eslint/package.json": "{}",
       "node_modules/typescript/package.json": JSON.stringify({ version: "7.0.2" }),
       "node_modules/typescript/bin/tsc": "",
     });
-    const fakeBinDirectory = await createFakeServerBinDirectory(projectDirectory);
+    const binDirectory = await writeFakeServerBinDirectory(projectDirectory);
     originalPath = process.env.PATH ?? "";
-    process.env.PATH = `${fakeBinDirectory}${path.delimiter}${originalPath}`;
+    process.env.PATH = `${binDirectory}${path.delimiter}${originalPath}`;
   });
 
   afterAll(() => {
     process.env.PATH = originalPath;
   });
 
-  it.each(SERVER_IDS_WITHOUT_SETTINGS)(
-    "%s sends its defaults only at startup, where user options can override them",
+  it.each(SERVER_IDS_WITHOUT_WORKSPACE_CONFIGURATION)("%s sends no workspace configuration", async (serverID) => {
+    // Act
+    const protocolConfig = await findDefaultProtocolConfig(projectDirectory, serverID);
+
+    // Assert
+    expect(protocolConfig.workspaceConfiguration).toBeUndefined();
+  });
+
+  it.each(SERVER_IDS_WITHOUT_PYRIGHT)(
+    "%s lets user options override every initialization option it sends",
     async (serverID) => {
+      // Arrange
+      const defaultInitialization =
+        (await findDefaultProtocolConfig(projectDirectory, serverID)).initializationOptions ?? {};
+      const overriddenInitialization = Object.fromEntries(
+        Object.keys(defaultInitialization).map((key) => [key, "overridden"]),
+      );
+
       // Act
-      const launchConfig = await findDefaultLaunchConfig(projectDirectory, serverID);
+      const protocolConfig = await findDefaultProtocolConfig(projectDirectory, serverID, {
+        [serverID]: { options: overriddenInitialization },
+      });
 
       // Assert
-      expect(launchConfig.settings).toBeUndefined();
+      expect(protocolConfig.initializationOptions ?? {}).toEqual({
+        ...defaultInitialization,
+        ...overriddenInitialization,
+      });
     },
   );
 
-  it.each(SERVER_IDS_WITHOUT_PYRIGHT)("%s lets user options override every default it sends", async (serverID) => {
-    // Arrange
-    const defaultInitialization = (await findDefaultLaunchConfig(projectDirectory, serverID)).initialization ?? {};
-    const overriddenInitialization = Object.fromEntries(
-      Object.keys(defaultInitialization).map((key) => [key, "overridden"]),
-    );
-
+  it("pyright sends no workspace configuration", async () => {
     // Act
-    const launchConfig = await findDefaultLaunchConfig(projectDirectory, serverID, {
-      [serverID]: { options: overriddenInitialization },
-    });
+    const protocolConfig = await findDefaultProtocolConfig(projectDirectory, "pyright", { ty: { disabled: true } });
 
     // Assert
-    expect(launchConfig.initialization ?? {}).toEqual({ ...defaultInitialization, ...overriddenInitialization });
-  });
-
-  it("pyright sends its defaults only at startup", async () => {
-    // Act
-    const launchConfig = await findDefaultLaunchConfig(projectDirectory, "pyright", { ty: { disabled: true } });
-
-    // Assert
-    expect(launchConfig.settings).toBeUndefined();
+    expect(protocolConfig.workspaceConfiguration).toBeUndefined();
   });
 });

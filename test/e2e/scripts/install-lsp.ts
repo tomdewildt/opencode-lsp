@@ -1,6 +1,7 @@
 import { existsSync } from "node:fs";
 import { mkdir, rm } from "node:fs/promises";
 import path from "node:path";
+
 import { E2E_DIRECTORY } from "../environment.ts";
 
 interface InstallStep {
@@ -93,37 +94,37 @@ const INSTALL_STEPS: InstallStep[] = [
 ];
 
 await mkdir(BIN_DIRECTORY, { recursive: true });
-for (const installStep of INSTALL_STEPS) {
-  await runInstallStep(installStep);
+for (const step of INSTALL_STEPS) {
+  await runInstallStep(step);
 }
 console.log("skip     rust-analyzer and clippy (install with `rustup component add rust-analyzer clippy`)");
 
-async function runInstallStep(installStep: InstallStep): Promise<void> {
-  const missingCommands = installStep.requiredCommands.filter((command) => Bun.which(command) === null);
+async function runInstallStep(step: InstallStep): Promise<void> {
+  const missingCommands = step.requiredCommands.filter((command) => Bun.which(command) === null);
   if (missingCommands.length > 0) {
-    console.log(`skip     ${installStep.label} (needs ${missingCommands.join(", ")})`);
+    console.log(`skip     ${step.label} (needs ${missingCommands.join(", ")})`);
     return;
   }
-  if (installStep.binaryName && !IS_UPDATE_REQUESTED && existsSync(path.join(BIN_DIRECTORY, installStep.binaryName))) {
-    console.log(`skip     ${installStep.label} (already installed, pass --update to reinstall)`);
+  if (step.binaryName && !IS_UPDATE_REQUESTED && existsSync(path.join(BIN_DIRECTORY, step.binaryName))) {
+    console.log(`skip     ${step.label} (already installed, pass --update to reinstall)`);
     return;
   }
 
   try {
-    await installStep.install();
-    console.log(`ok       ${installStep.label}`);
+    await step.install();
+    console.log(`ok       ${step.label}`);
   } catch (error) {
-    console.log(`failed   ${installStep.label}: ${error instanceof Error ? error.message : String(error)}`);
+    console.log(`failed   ${step.label}: ${error instanceof Error ? error.message : String(error)}`);
   }
 }
 
-async function runCommand(command: string[], commandOptions: CommandOptions = {}): Promise<void> {
-  const commandProcess = Bun.spawn(command, {
-    cwd: commandOptions.workingDirectory,
-    env: { ...process.env, ...CACHE_ENVIRONMENT, ...commandOptions.environment },
+async function runCommand(command: string[], options: CommandOptions = {}): Promise<void> {
+  const subprocess = Bun.spawn(command, {
+    cwd: options.workingDirectory,
+    env: { ...process.env, ...CACHE_ENVIRONMENT, ...options.environment },
     stdout: "ignore",
   });
-  if ((await commandProcess.exited) !== 0) {
+  if ((await subprocess.exited) !== 0) {
     throw new Error(`${command.join(" ")} failed`);
   }
 }
@@ -156,12 +157,12 @@ async function installPythonPackages(): Promise<void> {
 }
 
 async function findTerraformLsReleaseUrl(): Promise<string> {
-  const releaseResponse = await fetch(TERRAFORM_LS_RELEASE_LOOKUP_URL);
-  if (!releaseResponse.ok) {
-    throw new Error(`terraform-ls release lookup returned ${releaseResponse.status}`);
+  const response = await fetch(TERRAFORM_LS_RELEASE_LOOKUP_URL);
+  if (!response.ok) {
+    throw new Error(`terraform-ls release lookup returned ${response.status}`);
   }
 
-  const latestRelease = (await releaseResponse.json()) as { builds: { os: string; arch: string; url: string }[] };
+  const latestRelease = (await response.json()) as { builds: { os: string; arch: string; url: string }[] };
   const platformBuild = latestRelease.builds.find(
     (build) => build.os === RELEASE_PLATFORM && build.arch === RELEASE_ARCHITECTURE,
   );
@@ -172,13 +173,13 @@ async function findTerraformLsReleaseUrl(): Promise<string> {
 }
 
 async function installZipRelease(releaseUrl: string, binaryName: string): Promise<void> {
-  const releaseResponse = await fetch(releaseUrl);
-  if (!releaseResponse.ok) {
-    throw new Error(`${releaseUrl} returned ${releaseResponse.status}`);
+  const response = await fetch(releaseUrl);
+  if (!response.ok) {
+    throw new Error(`${releaseUrl} returned ${response.status}`);
   }
 
   const zipFile = path.join(BIN_DIRECTORY, `${binaryName}.zip`);
-  await Bun.write(zipFile, releaseResponse);
+  await Bun.write(zipFile, response);
   await runCommand(["unzip", "-o", "-q", zipFile, "-d", BIN_DIRECTORY]);
   await rm(zipFile);
 }

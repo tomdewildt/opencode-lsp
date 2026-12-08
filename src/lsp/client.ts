@@ -1,14 +1,7 @@
-import { type ChildProcessWithoutNullStreams, spawn } from "node:child_process";
 import { EventEmitter, once } from "node:events";
-import { realpathSync } from "node:fs";
 import path from "node:path";
 import { fileURLToPath, pathToFileURL } from "node:url";
-import {
-  createMessageConnection,
-  MessageConnection,
-  StreamMessageReader,
-  StreamMessageWriter,
-} from "vscode-jsonrpc/node";
+
 import {
   CancellationTokenSource,
   type ClientCapabilities,
@@ -21,16 +14,21 @@ import {
   type DidChangeWatchedFilesRegistrationOptions,
   DidOpenTextDocumentNotification,
   DidSaveTextDocumentNotification,
-  DocumentDiagnosticReportKind,
+  type DocumentDiagnosticReport,
   DocumentDiagnosticRequest,
+  type DocumentUri,
   ExitNotification,
   FileChangeType,
   type FileSystemWatcher,
   InitializedNotification,
   InitializeRequest,
+  type InitializeResult,
   LSPErrorCodes,
   type ProgressToken,
   PublishDiagnosticsNotification,
+  type PublishDiagnosticsParams,
+  type Registration,
+  type RegistrationParams,
   RegistrationRequest,
   type RequestParam,
   type RequestType,
@@ -38,27 +36,19 @@ import {
   type ServerCapabilities,
   ShutdownRequest,
   TextDocumentSyncKind,
+  type Unregistration,
+  type UnregistrationParams,
   UnregistrationRequest,
   WatchKind,
   WorkDoneProgressCreateRequest,
   WorkspaceFoldersRequest,
 } from "vscode-languageserver-protocol";
 import { TextDocument } from "vscode-languageserver-textdocument";
-import type { LaunchConfig } from "./definitions/server.ts";
+
+import type { LspConnection } from "./connection.ts";
+import { DEFAULT_PULL_IDENTIFIER, LspDiagnostics, LspServerActivity, type LspSettleRequest } from "./diagnostics.ts";
 import { LANGUAGE_IDS } from "./language.ts";
-
-type ServerMessageEvent = "diagnosticsPush" | "serverWorkEnd" | "diagnosticRegistrationChange";
-
-interface SyncedFile {
-  document: TextDocument;
-  syncedAt: number;
-}
-
-interface PushedDiagnostics {
-  diagnostics: Diagnostic[];
-  version?: number;
-  receivedAt: number;
-}
+import type { LspClientExit, LspDiagnosticsListener, LspDocument, LspProtocolConfig } from "./types.ts";
 
 const CLIENT_CAPABILITIES: ClientCapabilities = {
   window: { workDoneProgress: true },
@@ -71,10 +61,9 @@ const CLIENT_CAPABILITIES: ClientCapabilities = {
     diagnostic: { dynamicRegistration: true, relatedDocumentSupport: true },
     publishDiagnostics: { versionSupport: false },
   },
+  // Lets a server report whether it is still loading the workspace ('experimental/serverStatus'). Others ignore it.
+  experimental: { serverStatusNotification: true },
 };
-
-const DIAGNOSTICS_DEBOUNCE_MS = 150;
-const DIAGNOSTICS_REQUEST_TIMEOUT_MS = 3000;
 
 const SERVER_INITIALIZE_TIMEOUT_MS = 45_000;
 const SERVER_REQUEST_TIMEOUT_MS = 15_000;
@@ -83,127 +72,124 @@ const SERVER_REQUEST_RETRYABLE_ERROR_CODES: readonly number[] = [
   LSPErrorCodes.ServerCancelled,
 ];
 const SERVER_REQUEST_MAX_RETRIES = 3;
-const SERVER_IDLE_SETTLE_MS = 300;
 const SERVER_SHUTDOWN_TIMEOUT_MS = 1000;
 
-const DEFAULT_WATCH_KIND = WatchKind.Create | WatchKind.Change | WatchKind.Delete;
+const DIAGNOSTICS_PULL_TIMEOUT_MS = 3000;
+const EVENT_WAIT_TICK_MS = 50; // Waits re-check at least this often, so debounce and settle need no timers of their own.
+const FILE_WATCHER_DEFAULT_KIND = WatchKind.Create | WatchKind.Change | WatchKind.Delete;
 
-export function deduplicateDiagnostics(diagnostics: readonly Diagnostic[]): Diagnostic[] {
-  const seenKeys = new Set<string>();
+interface LspRegistrationHandler {
+  add(registration: Registration): void;
+  remove(unregistration: Unregistration): void;
+}
 
-  return diagnostics.filter((diagnostic) => {
-    const key = JSON.stringify([
-      diagnostic.code,
-      diagnostic.severity,
-      diagnostic.message,
-      diagnostic.source,
-      diagnostic.range,
-    ]);
+interface LspSyncedDocument {
+  version: number;
+  text: string;
+  syncedAt: number;
+}
 
-    if (seenKeys.has(key)) {
-      return false;
-    }
-    seenKeys.add(key);
-
-    return true;
-  });
+interface LspSyncNotification {
+  method: string;
+  params: unknown;
 }
 
 export class LspClient {
-  readonly serverID: string;
-  readonly #workspaceDirectory: string;
-  readonly #launchConfig: LaunchConfig;
+  readonly #connection: LspConnection;
+  readonly #directory: string;
+  readonly #config: LspProtocolConfig;
+  readonly exited: Promise<LspClientExit>;
 
-  readonly #diagnosticsTimeoutMs: number;
+  readonly #activity = new LspServerActivity();
+  readonly #diagnostics = new LspDiagnostics();
+  readonly #diagnosticsListeners = new Set<LspDiagnosticsListener>();
+  readonly #events = new EventEmitter<{ change: [] }>();
 
-  readonly #serverProcess: ChildProcessWithoutNullStreams;
-  readonly #serverProcessSpawned: Promise<void>;
-  readonly #serverProcessExited: Promise<void>;
-  readonly #serverConnection: MessageConnection;
-  #serverCapabilities: ServerCapabilities | undefined;
-  readonly #serverWorkInProgress = new Set<ProgressToken>();
-  readonly #serverMessageEvents = new EventEmitter<Record<ServerMessageEvent, []>>();
-  readonly #serverExitListeners = new Set<() => void>();
-
-  readonly #syncedFiles = new Map<string, SyncedFile>();
-  readonly #syncedFilesByCanonicalPath = new Map<string, string>();
   readonly #fileWatchersByRegistrationID = new Map<string, FileSystemWatcher[]>();
-  readonly #pushedDiagnosticsByFile = new Map<string, PushedDiagnostics>();
-  readonly #pulledDiagnosticsByFile = new Map<string, Diagnostic[]>();
-  readonly #diagnosticSourcesByRegistrationID = new Map<string, DiagnosticRegistrationOptions>();
+  readonly #pullRegistrationsByID = new Map<string, DiagnosticRegistrationOptions>();
+  readonly #registrationHandlersByMethod: Readonly<Record<string, LspRegistrationHandler>> = {
+    [DocumentDiagnosticRequest.method]: {
+      add: ({ id, registerOptions }) =>
+        this.#pullRegistrationsByID.set(id, registerOptions as DiagnosticRegistrationOptions),
+      remove: ({ id }) => this.#pullRegistrationsByID.delete(id),
+    },
+    [DidChangeWatchedFilesNotification.method]: {
+      add: ({ id, registerOptions }) =>
+        this.#fileWatchersByRegistrationID.set(
+          id,
+          (registerOptions as DidChangeWatchedFilesRegistrationOptions).watchers,
+        ),
+      remove: ({ id }) => this.#fileWatchersByRegistrationID.delete(id),
+    },
+  };
+  readonly #requestedUrisByResolvedUri = new Map<DocumentUri, DocumentUri>();
+  readonly #syncedDocumentsByUri = new Map<DocumentUri, LspSyncedDocument>();
 
-  static async start(
-    serverID: string,
-    workspaceDirectory: string,
-    launchConfig: LaunchConfig,
-    diagnosticsTimeoutMs: number,
-  ): Promise<LspClient> {
-    const client = new LspClient(serverID, workspaceDirectory, launchConfig, diagnosticsTimeoutMs);
-    await client.#initialize();
+  #pendingPullCount = 0;
+  #registrationCount = 0;
+  #serverCapabilities: ServerCapabilities = {};
+  #isDisposing = false;
+  #hasExited = false;
+
+  static async start(config: LspProtocolConfig, directory: string, connection: LspConnection): Promise<LspClient> {
+    const client = new LspClient(config, directory, connection);
+
+    try {
+      await client.#sendInitialize();
+    } catch (error) {
+      await connection.dispose();
+      throw error;
+    }
+
     return client;
   }
 
-  private constructor(
-    serverID: string,
-    workspaceDirectory: string,
-    launchConfig: LaunchConfig,
-    diagnosticsTimeoutMs: number,
-  ) {
-    this.serverID = serverID;
-    this.#workspaceDirectory = workspaceDirectory;
-    this.#launchConfig = launchConfig;
+  private constructor(config: LspProtocolConfig, directory: string, connection: LspConnection) {
+    this.#config = config;
+    this.#connection = connection;
+    this.#directory = directory;
 
-    this.#diagnosticsTimeoutMs = diagnosticsTimeoutMs;
-
-    const [command, ...args] = launchConfig.command;
-    const serverProcess = spawn(command!, args, {
-      cwd: workspaceDirectory,
-      env: { ...process.env, ...launchConfig.env },
-      stdio: "pipe",
+    this.exited = connection.exited.then(() => {
+      this.#hasExited = true;
+      this.#events.emit("change");
+      return { isExpected: this.#isDisposing };
     });
-    serverProcess.stderr.resume();
-    this.#serverProcess = serverProcess;
-    this.#serverProcessExited = new Promise<void>((resolve) => serverProcess.once("exit", () => resolve()));
-    this.#serverProcessSpawned = new Promise<void>((resolve, reject) => {
-      serverProcess.once("spawn", resolve);
-      serverProcess.once("error", reject);
-    });
+    this.#addMessageHandlers();
+  }
 
-    this.#serverConnection = createMessageConnection(
-      new StreamMessageReader(serverProcess.stdout),
-      new StreamMessageWriter(serverProcess.stdin),
+  getDiagnosticsForUri(uri: DocumentUri): Diagnostic[] {
+    return this.#diagnostics.getDiagnosticsForUri(uri);
+  }
+
+  isCapabilitySupported(capability: keyof ServerCapabilities): boolean {
+    return Boolean(this.#serverCapabilities[capability]);
+  }
+
+  addDiagnosticsListener(listener: LspDiagnosticsListener): void {
+    this.#diagnosticsListeners.add(listener);
+  }
+
+  async syncDocument(document: LspDocument): Promise<void> {
+    const syncedDocument = this.#syncedDocumentsByUri.get(document.requestedUri);
+    if (syncedDocument?.text === document.text) {
+      return;
+    }
+
+    // Versions only go up, also when two reads of the same file finish out of order.
+    const version = syncedDocument ? Math.max(document.version, syncedDocument.version + 1) : document.version;
+    const notifications = this.#buildSyncNotifications(document, version, syncedDocument);
+
+    // The state is updated before anything is sent, so a concurrent sync of the same file sends a change, not an open.
+    if (!syncedDocument) {
+      // Diagnostics reported before the first open came from an older copy of the file on disk.
+      this.#diagnostics.deleteDiagnosticsForUri(document.requestedUri);
+      this.#requestedUrisByResolvedUri.set(document.resolvedUri, document.requestedUri);
+    }
+    this.#syncedDocumentsByUri.set(document.requestedUri, { version, text: document.text, syncedAt: Date.now() });
+
+    await Promise.all(
+      notifications.map((notification) => this.#connection.sendNotification(notification.method, notification.params)),
     );
-    this.#registerMessageHandlers();
-    this.#serverConnection.listen();
-  }
-
-  getDiagnostics(): Map<string, Diagnostic[]> {
-    const files = new Set([...this.#pushedDiagnosticsByFile.keys(), ...this.#pulledDiagnosticsByFile.keys()]);
-    return new Map([...files].map((file) => [file, this.getDiagnosticsForFile(file)]));
-  }
-
-  getDiagnosticsForFile(file: string): Diagnostic[] {
-    return deduplicateDiagnostics([
-      ...(this.#pushedDiagnosticsByFile.get(file)?.diagnostics ?? []),
-      ...(this.#pulledDiagnosticsByFile.get(file) ?? []),
-    ]);
-  }
-
-  hasCapability(capability: keyof ServerCapabilities): boolean {
-    return Boolean(this.#serverCapabilities?.[capability]);
-  }
-
-  addServerExitListener(listener: () => void): void {
-    this.#serverExitListeners.add(listener);
-  }
-
-  removeServerExitListener(listener: () => void): void {
-    this.#serverExitListeners.delete(listener);
-  }
-
-  async syncFile(file: string, text: string, waitForDiagnostics: boolean): Promise<boolean> {
-    const { document, syncedAt } = await this.#sendFileContent(file, text);
-    return waitForDiagnostics ? this.#waitForFileDiagnostics(file, document.version, syncedAt) : true;
   }
 
   async sendRequest<Params, Result>(
@@ -211,144 +197,89 @@ export class LspClient {
     params: RequestParam<Params>,
   ): Promise<Result | null> {
     for (let attempt = 0; ; attempt++) {
-      const requestCancellation = new CancellationTokenSource();
+      const cancellation = new CancellationTokenSource();
 
       try {
-        const response = this.#serverConnection.sendRequest(type, params, requestCancellation.token);
-
-        return await this.#applyTimeout(response, SERVER_REQUEST_TIMEOUT_MS);
+        const response = this.#connection.sendRequest<Result | null>(type.method, params, cancellation.token);
+        return await this.#waitForResponse(response, SERVER_REQUEST_TIMEOUT_MS);
       } catch (error) {
-        requestCancellation.cancel();
+        cancellation.cancel();
 
-        const isRetryableError =
-          error instanceof ResponseError && SERVER_REQUEST_RETRYABLE_ERROR_CODES.includes(error.code);
-        if (!isRetryableError || attempt >= SERVER_REQUEST_MAX_RETRIES) {
+        const isRetryable = error instanceof ResponseError && SERVER_REQUEST_RETRYABLE_ERROR_CODES.includes(error.code);
+        if (!isRetryable || attempt >= SERVER_REQUEST_MAX_RETRIES) {
           throw error;
         }
 
-        // The server is still busy with a change, so the retry waits until it has finished its work.
-        await this.#waitForServerIdle(Date.now() + SERVER_REQUEST_TIMEOUT_MS);
+        await this.#waitForQuiet(Date.now() + SERVER_REQUEST_TIMEOUT_MS);
       } finally {
-        requestCancellation.dispose();
+        cancellation.dispose();
       }
     }
+  }
+
+  async waitForDiagnostics(uri: DocumentUri, deadline: number): Promise<boolean> {
+    const syncedDocument = this.#syncedDocumentsByUri.get(uri);
+    if (!syncedDocument) {
+      return false;
+    }
+
+    const request: LspSettleRequest = {
+      uri,
+      version: syncedDocument.version,
+      syncedAt: syncedDocument.syncedAt,
+      diagnosticsProgressTokenPrefix: this.#config.diagnosticsProgressTokenPrefix,
+    };
+    let lastRequestedAt: number | undefined;
+    let lastRegistrationCount = this.#registrationCount;
+
+    while (!this.#hasExited) {
+      const now = Date.now();
+
+      if (this.#isPullDue(request, now, lastRequestedAt, lastRegistrationCount)) {
+        lastRequestedAt = now;
+        lastRegistrationCount = this.#registrationCount;
+        void this.#sendPullRequests(uri, now);
+      }
+
+      if (this.#diagnostics.isSettled(request, now, this.#activity)) {
+        return true;
+      }
+      if (now >= deadline) {
+        return false;
+      }
+
+      await this.#waitForNextEvent(deadline);
+    }
+
+    return false;
   }
 
   async dispose(): Promise<void> {
-    this.#serverExitListeners.clear();
+    this.#isDisposing = true;
 
     try {
-      await this.#applyTimeout(this.#serverConnection.sendRequest(ShutdownRequest.type), SERVER_SHUTDOWN_TIMEOUT_MS);
-      await this.#serverConnection.sendNotification(ExitNotification.type);
+      await this.#waitForResponse(this.#connection.sendRequest(ShutdownRequest.method), SERVER_SHUTDOWN_TIMEOUT_MS);
+      await this.#connection.sendNotification(ExitNotification.method);
     } catch {
-      // The server is already gone or does not answer. It is killed below.
+      // The server is already gone or does not answer. The connection kills it.
     }
 
-    this.#serverConnection.end();
-    this.#serverConnection.dispose();
-    await this.#applyTimeout(this.#serverProcessExited, SERVER_SHUTDOWN_TIMEOUT_MS).catch(() =>
-      this.#serverProcess.kill("SIGKILL"),
-    );
+    await this.#connection.dispose();
   }
 
-  async #initialize(): Promise<void> {
-    const rootUri = this.#getUriForFile(this.#workspaceDirectory);
-    const initializeParams = {
-      processId: this.#serverProcess.pid ?? null,
-      rootUri,
-      workspaceFolders: [{ name: "workspace", uri: rootUri }],
-      initializationOptions: this.#launchConfig.initialization ?? {},
-      capabilities: CLIENT_CAPABILITIES,
-    };
-
-    const initializeResponse = this.#serverProcessSpawned.then(() =>
-      this.#serverConnection.sendRequest(InitializeRequest.type, initializeParams),
-    );
-    // A server that dies while starting fails right away instead of after the whole initialize timeout.
-    const serverExitedEarly = this.#serverProcessExited.then(() =>
-      Promise.reject(new Error(`exited with code ${this.#serverProcess.exitCode}`)),
-    );
-
-    try {
-      const { capabilities } = await this.#applyTimeout(
-        Promise.race([initializeResponse, serverExitedEarly]),
-        SERVER_INITIALIZE_TIMEOUT_MS,
-      );
-      this.#serverCapabilities = capabilities;
-    } catch (error) {
-      this.#serverConnection.dispose();
-      this.#serverProcess.kill();
-      throw error;
-    }
-
-    // Servers ask for their settings themselves. Also sending 'didChangeConfiguration' makes gopls reload everything.
-    await this.#serverConnection.sendNotification(InitializedNotification.type, {});
-
-    void this.#serverProcessExited.then(() => this.#serverExitListeners.forEach((listener) => listener()));
+  #getDocumentPullRegistrations(): DiagnosticRegistrationOptions[] {
+    return [...this.#pullRegistrationsByID.values()].filter((registration) => !registration.workspaceDiagnostics);
   }
 
-  #registerMessageHandlers(): void {
-    const connection = this.#serverConnection;
-
-    connection.onNotification(PublishDiagnosticsNotification.type, ({ uri, version, diagnostics }) => {
-      const file = this.#getFileForUri(uri);
-      if (!file) {
-        return;
-      }
-
-      this.#pushedDiagnosticsByFile.set(file, { diagnostics, version, receivedAt: Date.now() });
-      this.#serverMessageEvents.emit("diagnosticsPush");
-    });
-
-    connection.onNotification("$/progress", ({ token, value }: { token: ProgressToken; value?: { kind?: string } }) => {
-      if (value?.kind === "begin") {
-        this.#serverWorkInProgress.add(token);
-      } else if (value?.kind === "end") {
-        this.#serverWorkInProgress.delete(token);
-        this.#serverMessageEvents.emit("serverWorkEnd");
-      }
-    });
-
-    connection.onRequest(RegistrationRequest.type, ({ registrations }) => {
-      for (const { id, method, registerOptions } of registrations) {
-        if (method === DocumentDiagnosticRequest.method) {
-          this.#diagnosticSourcesByRegistrationID.set(id, registerOptions as DiagnosticRegistrationOptions);
-          this.#serverMessageEvents.emit("diagnosticRegistrationChange");
-        }
-        if (method === DidChangeWatchedFilesNotification.method) {
-          const { watchers } = registerOptions as DidChangeWatchedFilesRegistrationOptions;
-          this.#fileWatchersByRegistrationID.set(id, watchers);
-        }
-      }
-    });
-
-    connection.onRequest(UnregistrationRequest.type, ({ unregisterations }) => {
-      for (const { id, method } of unregisterations) {
-        if (method === DocumentDiagnosticRequest.method) {
-          this.#diagnosticSourcesByRegistrationID.delete(id);
-          this.#serverMessageEvents.emit("diagnosticRegistrationChange");
-        }
-        if (method === DidChangeWatchedFilesNotification.method) {
-          this.#fileWatchersByRegistrationID.delete(id);
-        }
-      }
-    });
-
-    connection.onRequest(ConfigurationRequest.type, ({ items }) =>
-      items.map((item) => this.#getLaunchConfigSection(item.section)),
-    );
-    connection.onRequest(WorkspaceFoldersRequest.type, () => [
-      { name: "workspace", uri: this.#getUriForFile(this.#workspaceDirectory) },
-    ]);
-
-    connection.onRequest(WorkDoneProgressCreateRequest.type, () => {});
-    connection.onRequest(DiagnosticRefreshRequest.type, () => {});
+  #getSyncKind(): TextDocumentSyncKind | undefined {
+    const textDocumentSync = this.#serverCapabilities.textDocumentSync;
+    return typeof textDocumentSync === "number" ? textDocumentSync : textDocumentSync?.change;
   }
 
-  #getLaunchConfigSection(section?: string): unknown {
-    const settings = this.#launchConfig.settings;
+  #getConfigurationSection(section?: string): unknown {
+    const configuration = this.#config.workspaceConfiguration;
     if (!section) {
-      return settings ?? {};
+      return configuration ?? {};
     }
 
     const value = section.split(".").reduce<unknown>((current, key) => {
@@ -356,309 +287,269 @@ export class LspClient {
         return undefined;
       }
       return (current as Record<string, unknown>)[key];
-    }, settings);
+    }, configuration);
 
     return value ?? {};
   }
 
-  #getFileForUri(uri: string): string | undefined {
-    if (!uri.startsWith("file://")) {
-      return undefined;
-    }
-
-    const file = fileURLToPath(uri);
-    return this.#syncedFilesByCanonicalPath.get(this.#getCanonicalPath(file)) ?? file;
-  }
-
-  #getCanonicalPath(file: string): string {
-    try {
-      return realpathSync.native(file);
-    } catch {
-      return path.resolve(file);
-    }
-  }
-
-  #getUriForFile(file: string): string {
-    return pathToFileURL(file).href;
-  }
-
-  #isPushForSyncedContent(push: PushedDiagnostics, documentVersion: number, syncedAt: number): boolean {
-    if (push.version !== undefined) {
-      return push.version === documentVersion;
-    }
-
-    // Servers that leave out the version are matched by time instead: the push has to arrive after the sync.
-    return push.receivedAt >= syncedAt;
-  }
-
-  async #sendFileContent(file: string, text: string): Promise<SyncedFile> {
-    const uri = this.#getUriForFile(file);
-    const syncedFile = this.#syncedFiles.get(file);
-
-    if (syncedFile) {
-      const oldText = syncedFile.document.getText();
-      // Unchanged content is not sent again: the server already has it and its diagnostics stay current.
-      if (text === oldText) {
-        return syncedFile;
-      }
-
-      const document = syncedFile.document;
-      const wholeOldTextRange = { start: { line: 0, character: 0 }, end: document.positionAt(oldText.length) };
-      // `update` changes the document in place, so the old text and its range are read first.
-      TextDocument.update(document, [{ text }], document.version + 1);
-      const updatedFile = { document, syncedAt: Date.now() };
-      this.#syncedFiles.set(file, updatedFile);
-
-      // Servers that asked for incremental changes get one change that replaces the whole old text.
-      const textDocumentSync = this.#serverCapabilities?.textDocumentSync;
-      const textDocumentSyncKind = typeof textDocumentSync === "number" ? textDocumentSync : textDocumentSync?.change;
-      const contentChanges =
-        textDocumentSyncKind === TextDocumentSyncKind.Incremental ? [{ range: wholeOldTextRange, text }] : [{ text }];
-
-      await Promise.all([
-        this.#notifyServerOfWatchedFileChange(file, FileChangeType.Changed),
-        this.#serverConnection.sendNotification(DidChangeTextDocumentNotification.type, {
-          textDocument: { uri, version: document.version },
-          contentChanges,
-        }),
-        // Some servers (rust-analyzer) only run their full check on save.
-        this.#notifyServerOfSave(uri, text),
-      ]);
-
-      return updatedFile;
-    }
-
-    // Diagnostics reported before the first open came from an older copy of the file on disk, so they are dropped.
-    this.#pushedDiagnosticsByFile.delete(file);
-    this.#pulledDiagnosticsByFile.delete(file);
-    const languageId = this.#launchConfig.languageId ?? LANGUAGE_IDS[path.extname(file)] ?? "plaintext";
-    const openedFile = { document: TextDocument.create(uri, languageId, 0, text), syncedAt: Date.now() };
-    this.#syncedFiles.set(file, openedFile);
-    this.#syncedFilesByCanonicalPath.set(this.#getCanonicalPath(file), file);
-
-    await Promise.all([
-      this.#notifyServerOfWatchedFileChange(file, FileChangeType.Created),
-      this.#serverConnection.sendNotification(DidOpenTextDocumentNotification.type, {
-        textDocument: { uri, languageId, version: 0, text },
-      }),
-      this.#notifyServerOfSave(uri, text),
-    ]);
-
-    return openedFile;
-  }
-
-  #notifyServerOfWatchedFileChange(file: string, changeType: FileChangeType): Promise<void> {
-    const watchKind = changeType === FileChangeType.Created ? WatchKind.Create : WatchKind.Change;
-    const isWatchedByServer = [...this.#fileWatchersByRegistrationID.values()]
-      .flat()
-      .some(
-        (watcher) =>
-          ((watcher.kind ?? DEFAULT_WATCH_KIND) & watchKind) !== 0 && this.#isFileMatchedByWatcher(file, watcher),
-      );
-    if (!isWatchedByServer) {
-      return Promise.resolve();
-    }
-
-    return this.#serverConnection.sendNotification(DidChangeWatchedFilesNotification.type, {
-      changes: [{ uri: this.#getUriForFile(file), type: changeType }],
-    });
-  }
-
   #isFileMatchedByWatcher(file: string, { globPattern }: FileSystemWatcher): boolean {
     if (typeof globPattern === "string") {
-      const relativeFile = path.relative(this.#workspaceDirectory, file);
-      return new Bun.Glob(globPattern).match(file) || new Bun.Glob(globPattern).match(relativeFile);
+      const glob = new Bun.Glob(globPattern);
+      return glob.match(file) || glob.match(path.relative(this.#directory, file));
     }
 
     const baseUri = typeof globPattern.baseUri === "string" ? globPattern.baseUri : globPattern.baseUri.uri;
-    const relativeFile = path.relative(fileURLToPath(baseUri), file);
-    return !relativeFile.startsWith("..") && new Bun.Glob(globPattern.pattern).match(relativeFile);
+    const relativePath = path.relative(fileURLToPath(baseUri), file);
+    return !relativePath.startsWith("..") && new Bun.Glob(globPattern.pattern).match(relativePath);
   }
 
-  #notifyServerOfSave(uri: string, text: string): Promise<void> {
-    const textDocumentSync = this.#serverCapabilities?.textDocumentSync;
-    const saveOptions = typeof textDocumentSync === "object" ? textDocumentSync.save : undefined;
-    if (!saveOptions) {
-      return Promise.resolve();
-    }
+  #isFileWatched(uri: DocumentUri, changeType: FileChangeType): boolean {
+    const watchKind = changeType === FileChangeType.Created ? WatchKind.Create : WatchKind.Change;
+    const file = fileURLToPath(uri);
+    const watchers = [...this.#fileWatchersByRegistrationID.values()].flat();
 
-    const isTextRequestedByServer = typeof saveOptions === "object" && saveOptions.includeText === true;
-    return this.#serverConnection.sendNotification(DidSaveTextDocumentNotification.type, {
-      textDocument: { uri },
-      ...(isTextRequestedByServer ? { text } : {}),
+    return watchers.some((watcher) => {
+      const isKindWatched = ((watcher.kind ?? FILE_WATCHER_DEFAULT_KIND) & watchKind) !== 0;
+      return isKindWatched && this.#isFileMatchedByWatcher(file, watcher);
     });
   }
 
-  async #pullDocumentDiagnosticsFromAllSources(file: string): Promise<boolean> {
-    const documentDiagnosticSources = [...this.#diagnosticSourcesByRegistrationID.values()].filter(
-      (source) => !source.workspaceDiagnostics,
-    );
-    const isPullDiagnosticsSupported =
-      Boolean(this.#serverCapabilities?.diagnosticProvider) || documentDiagnosticSources.length > 0;
-    if (!isPullDiagnosticsSupported) {
+  #isPullDue(
+    request: LspSettleRequest,
+    now: number,
+    lastRequestedAt: number | undefined,
+    lastRegistrationCount: number,
+  ): boolean {
+    if (!this.#isPullSupported() || this.#pendingPullCount > 0) {
       return false;
     }
 
-    // One pull per source: 'undefined' is the server's default source, the rest are registered by identifier.
-    const diagnosticSourceIdentifiers = [
-      undefined,
-      ...new Set(documentDiagnosticSources.flatMap((source) => source.identifier ?? [])),
-    ];
-    const diagnosticPulls = diagnosticSourceIdentifiers.map((identifier) =>
-      this.#pullDocumentDiagnosticsFromSource(file, identifier),
-    );
-
-    // A pull with diagnostics ends the race right away; one without waits for all pulls to finish instead.
-    const allPullsFinished = Promise.all(diagnosticPulls).then((results) => results.some(Boolean));
-    const pullOutcomes = diagnosticPulls.map((pull) =>
-      pull.then((hasDiagnostics) => (hasDiagnostics ? true : allPullsFinished)),
-    );
-    return Promise.race(pullOutcomes);
+    const hasRegistrationChanged = this.#registrationCount !== lastRegistrationCount;
+    return hasRegistrationChanged || this.#diagnostics.isPullDue(request, now, lastRequestedAt, this.#activity);
   }
 
-  async #pullDocumentDiagnosticsFromSource(file: string, identifier?: string): Promise<boolean> {
-    const diagnosticsRequest = this.#serverConnection.sendRequest(DocumentDiagnosticRequest.type, {
-      textDocument: { uri: this.#getUriForFile(file) },
+  #isPullSupported(): boolean {
+    return Boolean(this.#serverCapabilities.diagnosticProvider) || this.#getDocumentPullRegistrations().length > 0;
+  }
+
+  #buildSyncNotifications(
+    document: LspDocument,
+    version: number,
+    syncedDocument: LspSyncedDocument | undefined,
+  ): LspSyncNotification[] {
+    const { requestedUri: uri, text } = document;
+    const notifications: LspSyncNotification[] = [];
+
+    const changeType = syncedDocument ? FileChangeType.Changed : FileChangeType.Created;
+    if (this.#isFileWatched(uri, changeType)) {
+      notifications.push({
+        method: DidChangeWatchedFilesNotification.method,
+        params: { changes: [{ uri, type: changeType }] },
+      });
+    }
+
+    notifications.push(this.#buildContentNotification(document, version, syncedDocument));
+
+    const textDocumentSync = this.#serverCapabilities.textDocumentSync;
+    const saveOptions = typeof textDocumentSync === "object" ? textDocumentSync.save : undefined;
+    // Some servers only run their full check on save.
+    if (saveOptions) {
+      const isTextRequestedByServer = typeof saveOptions === "object" && saveOptions.includeText === true;
+      notifications.push({
+        method: DidSaveTextDocumentNotification.method,
+        params: { textDocument: { uri }, text: isTextRequestedByServer ? text : undefined },
+      });
+    }
+
+    return notifications;
+  }
+
+  #buildContentNotification(
+    { requestedUri: uri, text }: LspDocument,
+    version: number,
+    syncedDocument: LspSyncedDocument | undefined,
+  ): LspSyncNotification {
+    if (!syncedDocument) {
+      const languageId = this.#config.languageId ?? LANGUAGE_IDS[path.extname(uri)] ?? "plaintext";
+      return {
+        method: DidOpenTextDocumentNotification.method,
+        params: { textDocument: { uri, languageId, version, text } },
+      };
+    }
+
+    // Servers that asked for incremental changes get one change that replaces the whole old text.
+    const oldText = syncedDocument.text;
+    const oldTextRange = {
+      start: { line: 0, character: 0 },
+      end: TextDocument.create(uri, "", syncedDocument.version, oldText).positionAt(oldText.length),
+    };
+    const isIncrementalSync = this.#getSyncKind() === TextDocumentSyncKind.Incremental;
+    const contentChanges = isIncrementalSync ? [{ range: oldTextRange, text }] : [{ text }];
+
+    return {
+      method: DidChangeTextDocumentNotification.method,
+      params: { textDocument: { uri, version }, contentChanges },
+    };
+  }
+
+  #addMessageHandlers(): void {
+    const connection = this.#connection;
+
+    connection.onNotification<PublishDiagnosticsParams>(PublishDiagnosticsNotification.method, (params) =>
+      this.#recordPush(params),
+    );
+    connection.onNotification<{ token: ProgressToken; value?: { kind?: string } }>("$/progress", ({ token, value }) => {
+      this.#activity.recordProgress(token, value?.kind, Date.now());
+      this.#events.emit("change");
+    });
+    connection.onNotification<{ quiescent?: boolean }>("experimental/serverStatus", ({ quiescent }) => {
+      this.#activity.recordStatus(quiescent === false, Date.now());
+      this.#events.emit("change");
+    });
+
+    connection.onRequest<RegistrationParams>(RegistrationRequest.method, (params) => this.#recordRegistrations(params));
+    connection.onRequest<UnregistrationParams>(UnregistrationRequest.method, (params) =>
+      this.#recordUnregistrations(params),
+    );
+    connection.onRequest<{ items: { section?: string }[] }>(ConfigurationRequest.method, ({ items }) =>
+      items.map((item) => this.#getConfigurationSection(item.section)),
+    );
+    connection.onRequest(WorkspaceFoldersRequest.method, () => [
+      { name: "workspace", uri: pathToFileURL(this.#directory).href },
+    ]);
+    connection.onRequest(WorkDoneProgressCreateRequest.method, () => null);
+    connection.onRequest(DiagnosticRefreshRequest.method, () => null);
+  }
+
+  #recordDiagnostics(uri: DocumentUri, record: () => void): void {
+    const previous = this.#diagnostics.getDiagnosticsForUri(uri);
+    record();
+    const current = this.#diagnostics.getDiagnosticsForUri(uri);
+
+    if (JSON.stringify(previous) !== JSON.stringify(current)) {
+      for (const listener of this.#diagnosticsListeners) {
+        listener(uri, previous, current);
+      }
+    }
+    this.#events.emit("change");
+  }
+
+  #recordPull(uri: DocumentUri, identifier: string, report: DocumentDiagnosticReport, requestedAt: number): void {
+    this.#recordDiagnostics(uri, () => this.#diagnostics.recordPull(uri, identifier, report, requestedAt));
+
+    for (const [relatedUri, relatedReport] of Object.entries(report.relatedDocuments ?? {})) {
+      if (!relatedUri.startsWith("file://")) {
+        continue;
+      }
+      const requestedRelatedUri = this.#requestedUrisByResolvedUri.get(relatedUri) ?? relatedUri;
+      this.#recordDiagnostics(requestedRelatedUri, () =>
+        this.#diagnostics.recordPull(requestedRelatedUri, identifier, relatedReport, requestedAt),
+      );
+    }
+  }
+
+  #recordPush({ uri, version, diagnostics }: PublishDiagnosticsParams): void {
+    if (!uri.startsWith("file://")) {
+      return;
+    }
+
+    // A server can report a file under its resolved path instead of the path it was opened with.
+    const requestedUri = this.#requestedUrisByResolvedUri.get(uri) ?? uri;
+    this.#recordDiagnostics(requestedUri, () =>
+      this.#diagnostics.recordPush(requestedUri, diagnostics, version, Date.now()),
+    );
+  }
+
+  #recordRegistrations({ registrations }: RegistrationParams): void {
+    for (const registration of registrations) {
+      this.#registrationHandlersByMethod[registration.method]?.add(registration);
+    }
+    this.#registrationCount += 1;
+    this.#events.emit("change");
+  }
+
+  #recordUnregistrations({ unregisterations }: UnregistrationParams): void {
+    for (const unregistration of unregisterations) {
+      this.#registrationHandlersByMethod[unregistration.method]?.remove(unregistration);
+    }
+    this.#registrationCount += 1;
+    this.#events.emit("change");
+  }
+
+  async #sendInitialize(): Promise<void> {
+    const rootUri = pathToFileURL(this.#directory).href;
+    const params = {
+      processId: process.pid,
+      rootUri,
+      workspaceFolders: [{ name: "workspace", uri: rootUri }],
+      initializationOptions: this.#config.initializationOptions ?? {},
+      capabilities: CLIENT_CAPABILITIES,
+    };
+
+    const response = this.#connection.sendRequest<InitializeResult>(InitializeRequest.method, params);
+    // A server that dies while starting fails right away instead of after the whole initialize timeout.
+    const exitedEarly = this.#connection.exited.then(({ code }) =>
+      Promise.reject(new Error(`exited with code ${code}`)),
+    );
+
+    const { capabilities } = await this.#waitForResponse(
+      Promise.race([response, exitedEarly]),
+      SERVER_INITIALIZE_TIMEOUT_MS,
+    );
+    this.#serverCapabilities = capabilities;
+
+    // Servers ask for their configuration themselves. Also sending 'didChangeConfiguration' makes some reload everything.
+    await this.#connection.sendNotification(InitializedNotification.method, {});
+  }
+
+  async #sendPullRequests(uri: DocumentUri, requestedAt: number): Promise<void> {
+    const registeredIdentifiers = this.#getDocumentPullRegistrations()
+      .map((registration) => registration.identifier)
+      .filter((identifier) => identifier !== undefined);
+    const identifiers = [undefined, ...new Set(registeredIdentifiers)];
+
+    this.#pendingPullCount += 1;
+    try {
+      await Promise.all(identifiers.map((identifier) => this.#sendPullRequest(uri, identifier, requestedAt)));
+    } finally {
+      this.#pendingPullCount -= 1;
+      this.#events.emit("change");
+    }
+  }
+
+  async #sendPullRequest(uri: DocumentUri, identifier: string | undefined, requestedAt: number): Promise<void> {
+    const response = this.#connection.sendRequest<DocumentDiagnosticReport>(DocumentDiagnosticRequest.method, {
+      textDocument: { uri },
       identifier,
     });
-    const diagnosticsResponse = await this.#applyTimeout(diagnosticsRequest, DIAGNOSTICS_REQUEST_TIMEOUT_MS).catch(
-      () => null,
-    );
-    if (!diagnosticsResponse) {
-      return false;
-    }
+    const report = await this.#waitForResponse(response, DIAGNOSTICS_PULL_TIMEOUT_MS).catch(() => null);
 
-    // Only a "full" response carries diagnostics. "unchanged" means the stored ones are still current.
-    const hasDiagnosticsForFile = diagnosticsResponse.kind === DocumentDiagnosticReportKind.Full;
-    if (hasDiagnosticsForFile) {
-      this.#pulledDiagnosticsByFile.set(file, diagnosticsResponse.items);
+    if (report) {
+      this.#recordPull(uri, identifier ?? DEFAULT_PULL_IDENTIFIER, report, requestedAt);
     }
-
-    // The response can also carry other files whose diagnostics changed, e.g. files that import this one.
-    for (const [relatedUri, relatedResponse] of Object.entries(diagnosticsResponse.relatedDocuments ?? {})) {
-      const relatedFile = this.#getFileForUri(relatedUri);
-      if (relatedFile && relatedResponse.kind === DocumentDiagnosticReportKind.Full) {
-        this.#pulledDiagnosticsByFile.set(relatedFile, relatedResponse.items);
-      }
-    }
-
-    return hasDiagnosticsForFile;
   }
 
-  async #applyTimeout<T>(promise: Promise<T>, timeoutMs: number): Promise<T> {
-    let timeoutTimer: ReturnType<typeof setTimeout> | undefined;
+  async #waitForNextEvent(deadline: number): Promise<void> {
+    const timeoutMs = Math.max(0, Math.min(EVENT_WAIT_TICK_MS, deadline - Date.now()));
+    await once(this.#events, "change", { signal: AbortSignal.timeout(timeoutMs) }).catch(() => undefined);
+  }
+
+  async #waitForQuiet(deadline: number): Promise<void> {
+    while (this.#activity.isBusy(Date.now()) && Date.now() < deadline && !this.#hasExited) {
+      await this.#waitForNextEvent(deadline);
+    }
+  }
+
+  async #waitForResponse<T>(response: Promise<T>, timeoutMs: number): Promise<T> {
+    let timer: ReturnType<typeof setTimeout> | undefined;
     const timeout = new Promise<never>((_, reject) => {
-      timeoutTimer = setTimeout(() => reject(new Error(`timed out after ${timeoutMs}ms`)), timeoutMs);
+      timer = setTimeout(() => reject(new Error(`timed out after ${timeoutMs}ms`)), timeoutMs);
     });
 
     try {
-      return await Promise.race([promise, timeout]);
+      return await Promise.race([response, timeout]);
     } finally {
-      clearTimeout(timeoutTimer);
+      clearTimeout(timer);
     }
-  }
-
-  async #waitForFileDiagnostics(file: string, documentVersion: number, syncedAt: number): Promise<boolean> {
-    const diagnosticsDeadline = Date.now() + this.#diagnosticsTimeoutMs;
-    const waitCancellation = new AbortController();
-
-    try {
-      const pushedDiagnosticsWait = this.#waitForPushedDiagnostics(
-        file,
-        documentVersion,
-        syncedAt,
-        diagnosticsDeadline,
-        waitCancellation.signal,
-      );
-
-      while (Date.now() < diagnosticsDeadline) {
-        if (await this.#pullDocumentDiagnosticsFromAllSources(file)) {
-          // A pull answered mid-check can miss errors, so pull once more after the server has gone idle.
-          const isServerIdle = await this.#waitForServerIdle(diagnosticsDeadline, waitCancellation.signal);
-          if (isServerIdle) {
-            await this.#pullDocumentDiagnosticsFromAllSources(file);
-          }
-          return isServerIdle;
-        }
-
-        // No pull answer: wait for a push, or pull again if the server enables pull diagnostics meanwhile.
-        const pushOutcome = pushedDiagnosticsWait.then((haveDiagnosticsArrived) =>
-          haveDiagnosticsArrived ? "diagnosticsPush" : "deadlinePassed",
-        );
-        const registrationOutcome = this.#waitForEvent(
-          "diagnosticRegistrationChange",
-          diagnosticsDeadline,
-          waitCancellation.signal,
-        ).then((hasRegistrationChanged) =>
-          hasRegistrationChanged ? "diagnosticRegistrationChange" : "deadlinePassed",
-        );
-
-        const nextEvent = await Promise.race([pushOutcome, registrationOutcome]);
-        if (nextEvent === "diagnosticRegistrationChange") {
-          continue;
-        }
-        return nextEvent === "diagnosticsPush";
-      }
-
-      return false;
-    } finally {
-      waitCancellation.abort();
-    }
-  }
-
-  async #waitForPushedDiagnostics(
-    file: string,
-    documentVersion: number,
-    syncedAt: number,
-    diagnosticsDeadline: number,
-    signal: AbortSignal,
-  ): Promise<boolean> {
-    while (Date.now() < diagnosticsDeadline && !signal.aborted) {
-      const diagnosticsPush = this.#pushedDiagnosticsByFile.get(file);
-      if (!diagnosticsPush || !this.#isPushForSyncedContent(diagnosticsPush, documentVersion, syncedAt)) {
-        await this.#waitForEvent("diagnosticsPush", diagnosticsDeadline, signal);
-        continue;
-      }
-
-      // Servers often push more than once per change (a quick check, then a full one): wait until pushes stop for a bit.
-      const diagnosticsDebounceEndsAt = diagnosticsPush.receivedAt + DIAGNOSTICS_DEBOUNCE_MS;
-      if (Date.now() < diagnosticsDebounceEndsAt) {
-        await Bun.sleep(Math.min(diagnosticsDebounceEndsAt, diagnosticsDeadline) - Date.now());
-        continue;
-      }
-
-      // Pushes sent while the server is still checking are provisional.
-      return this.#serverWorkInProgress.size === 0 || this.#waitForServerIdle(diagnosticsDeadline, signal);
-    }
-
-    return false;
-  }
-
-  #waitForEvent(event: ServerMessageEvent, deadline: number, signal?: AbortSignal): Promise<boolean> {
-    const timeoutSignal = AbortSignal.timeout(Math.max(0, deadline - Date.now()));
-
-    return once(this.#serverMessageEvents, event, {
-      signal: signal ? AbortSignal.any([timeoutSignal, signal]) : timeoutSignal,
-    }).then(
-      () => true,
-      () => false,
-    );
-  }
-
-  async #waitForServerIdle(deadline: number, signal?: AbortSignal): Promise<boolean> {
-    while (Date.now() < deadline && !signal?.aborted) {
-      if (this.#serverWorkInProgress.size > 0) {
-        await this.#waitForEvent("serverWorkEnd", deadline, signal);
-        continue;
-      }
-
-      // Servers work in phases with short gaps between them, so idle means no new work during the settle period.
-      await Bun.sleep(Math.min(SERVER_IDLE_SETTLE_MS, deadline - Date.now()));
-      if (this.#serverWorkInProgress.size === 0) {
-        return true;
-      }
-    }
-
-    return false;
   }
 }

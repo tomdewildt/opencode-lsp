@@ -1,4 +1,6 @@
-import type { Options, ServerOverride } from "../options.ts";
+import path from "node:path";
+
+import type { OpencodeLspOptions, OpencodeLspServerOverride } from "../options.ts";
 import { ansible } from "./definitions/ansible.ts";
 import { clojureLsp } from "./definitions/clojure.ts";
 import { eslint } from "./definitions/eslint.ts";
@@ -7,13 +9,13 @@ import { oxlint } from "./definitions/oxlint.ts";
 import { pyright } from "./definitions/pyright.ts";
 import { ruff } from "./definitions/ruff.ts";
 import { rust } from "./definitions/rust.ts";
-import type { LaunchConfig, ServerDefinition } from "./definitions/server.ts";
 import { terraform } from "./definitions/terraform.ts";
 import { tflint } from "./definitions/tflint.ts";
 import { ty } from "./definitions/ty.ts";
 import { typescript } from "./definitions/typescript.ts";
+import type { LspLaunchResult, LspServerDefinition } from "./types.ts";
 
-export const DEFAULT_SERVER_DEFINITIONS: readonly ServerDefinition[] = [
+export const DEFAULT_SERVER_DEFINITIONS: readonly LspServerDefinition[] = [
   ansible,
   clojureLsp,
   eslint,
@@ -28,72 +30,110 @@ export const DEFAULT_SERVER_DEFINITIONS: readonly ServerDefinition[] = [
   typescript,
 ];
 
-function buildOverriddenLaunchConfig(command: string[], override: ServerOverride): LaunchConfig {
-  return { command, env: override.env, initialization: override.options };
-}
+export class LspServerRegistry {
+  readonly #definitions: readonly LspServerDefinition[];
 
-function buildCustomServerDefinition(id: string, override: ServerOverride, command: string[]): ServerDefinition {
-  return {
-    id,
-    extensions: override.extensions ?? [],
-    findWorkspaceDirectory: async (_file, projectDirectory) => projectDirectory,
-    findLaunchConfig: async () => buildOverriddenLaunchConfig(command, override),
-  };
-}
+  constructor(defaultDefinitions: readonly LspServerDefinition[], options: OpencodeLspOptions) {
+    this.#definitions = [
+      ...this.#buildDefaultDefinitions(defaultDefinitions, options),
+      ...this.#buildCustomDefinitions(defaultDefinitions, options),
+    ];
+  }
 
-function buildOverriddenServerDefinition(
-  defaultDefinition: ServerDefinition,
-  override: ServerOverride,
-): ServerDefinition {
-  return {
-    ...defaultDefinition,
-    extensions: override.extensions ?? defaultDefinition.extensions,
-    findLaunchConfig: async (workspaceDirectory, projectDirectory) => {
-      if (override.command) {
-        return buildOverriddenLaunchConfig(override.command, override);
-      }
+  getDefinitions(): readonly LspServerDefinition[] {
+    return this.#definitions;
+  }
 
-      const launchConfig = await defaultDefinition.findLaunchConfig(workspaceDirectory, projectDirectory);
-      if ("reason" in launchConfig) {
-        return launchConfig;
-      }
+  getDefinitionsForFile(file: string): LspServerDefinition[] {
+    const extension = path.extname(file) || path.basename(file);
+    return this.#definitions.filter(
+      (definition) => definition.extensions === "all" || definition.extensions.includes(extension),
+    );
+  }
 
-      return {
-        ...launchConfig,
-        env: { ...launchConfig.env, ...override.env },
-        initialization: { ...launchConfig.initialization, ...override.options },
-      };
-    },
-  };
-}
+  #getExtensions(extensions: readonly string[]): readonly string[] | "all" {
+    // An empty extensions list in the options means every file.
+    return extensions.length === 0 ? "all" : extensions;
+  }
 
-export function getServerDefinitions(
-  defaultDefinitions: readonly ServerDefinition[],
-  options: Options,
-): ServerDefinition[] {
-  const serverOverrides = options.servers;
-  const isDefinitionEnabled = (definition: ServerDefinition) => {
-    const serverOverride = serverOverrides[definition.id];
-    return serverOverride ? !serverOverride.disabled : !definition.disabledByDefault;
-  };
+  #buildCustomDefinition(
+    serverID: string,
+    override: OpencodeLspServerOverride,
+    command: string[],
+  ): LspServerDefinition {
+    return {
+      id: serverID,
+      extensions: this.#getExtensions(override.extensions ?? []),
+      findWorkspaceDirectory: async (_file, workspaceFinder) => workspaceFinder.directory,
+      findLaunchConfig: async () => this.#buildOverriddenLaunchConfig(command, override),
+    };
+  }
 
-  const enabledDefaultDefinitions = defaultDefinitions.filter(isDefinitionEnabled);
-  const replacedServerIDs = new Set(
-    enabledDefaultDefinitions.flatMap((definition) => definition.replacesServerIDs ?? []),
-  );
-  const activeDefaultDefinitions = enabledDefaultDefinitions
-    .filter((definition) => !replacedServerIDs.has(definition.id))
-    .map((definition) => {
-      const serverOverride = serverOverrides[definition.id];
-      return serverOverride ? buildOverriddenServerDefinition(definition, serverOverride) : definition;
+  #buildCustomDefinitions(
+    defaultDefinitions: readonly LspServerDefinition[],
+    options: OpencodeLspOptions,
+  ): LspServerDefinition[] {
+    const defaultServerIDs = new Set(defaultDefinitions.map((definition) => definition.id));
+
+    return Object.entries(options.servers).flatMap(([serverID, override]) =>
+      !defaultServerIDs.has(serverID) && !override.disabled && override.command
+        ? [this.#buildCustomDefinition(serverID, override, override.command)]
+        : [],
+    );
+  }
+
+  #buildDefaultDefinitions(
+    defaultDefinitions: readonly LspServerDefinition[],
+    options: OpencodeLspOptions,
+  ): LspServerDefinition[] {
+    const enabledDefinitions = defaultDefinitions.filter((definition) => {
+      const override = options.servers[definition.id];
+      return override ? !override.disabled : !definition.disabledByDefault;
     });
+    const replacedServerIDs = new Set(enabledDefinitions.flatMap((definition) => definition.replacesServerIDs ?? []));
 
-  const defaultServerIDs = new Set(defaultDefinitions.map((definition) => definition.id));
-  const customDefinitions = Object.entries(serverOverrides).flatMap(([id, serverOverride]) =>
-    !defaultServerIDs.has(id) && !serverOverride.disabled && serverOverride.command
-      ? [buildCustomServerDefinition(id, serverOverride, serverOverride.command)]
-      : [],
-  );
+    return enabledDefinitions
+      .filter((definition) => !replacedServerIDs.has(definition.id))
+      .map((definition) => {
+        const override = options.servers[definition.id];
+        return override ? this.#buildOverriddenDefinition(definition, override) : definition;
+      });
+  }
 
-  return [...activeDefaultDefinitions, ...customDefinitions];
+  #buildOverriddenDefinition(
+    defaultDefinition: LspServerDefinition,
+    override: OpencodeLspServerOverride,
+  ): LspServerDefinition {
+    return {
+      ...defaultDefinition,
+      extensions: override.extensions ? this.#getExtensions(override.extensions) : defaultDefinition.extensions,
+      findLaunchConfig: async (workspaceDirectory, binaryFinder) => {
+        if (override.command) {
+          return this.#buildOverriddenLaunchConfig(override.command, override);
+        }
+
+        const launchResult = await defaultDefinition.findLaunchConfig(workspaceDirectory, binaryFinder);
+        if (launchResult.status !== "ok") {
+          return launchResult;
+        }
+
+        return {
+          status: "ok",
+          process: { ...launchResult.process, env: { ...launchResult.process.env, ...override.env } },
+          protocol: {
+            ...launchResult.protocol,
+            initializationOptions: { ...launchResult.protocol.initializationOptions, ...override.options },
+          },
+        };
+      },
+    };
+  }
+
+  #buildOverriddenLaunchConfig(command: string[], override: OpencodeLspServerOverride): LspLaunchResult {
+    return {
+      status: "ok",
+      process: { command, env: override.env },
+      protocol: { initializationOptions: override.options },
+    };
+  }
 }

@@ -1,5 +1,4 @@
-import { getMarkerDirectoryForFileOrDefault } from "../workspace.ts";
-import { buildBinaryNotFound, buildLaunchConfig, findBinary, type ServerDefinition } from "./server.ts";
+import type { LspServerDefinition } from "../types.ts";
 
 const TY_EXTENSIONS = [".py", ".pyi"];
 const TY_WORKSPACE_FILES = [
@@ -12,15 +11,13 @@ const TY_WORKSPACE_FILES = [
   "ty.toml",
 ];
 
-export const ty: ServerDefinition = {
+export const ty: LspServerDefinition = {
   id: "ty",
   extensions: TY_EXTENSIONS,
   disabledByDefault: true,
   replacesServerIDs: ["pyright"],
-  findWorkspaceDirectory: (file, projectDirectory) =>
-    getMarkerDirectoryForFileOrDefault(file, projectDirectory, TY_WORKSPACE_FILES),
-  async findLaunchConfig(workspaceDirectory) {
-    const binary = await findBinary("ty", workspaceDirectory);
-    return binary ? buildLaunchConfig(binary, ["server"]) : buildBinaryNotFound("ty");
-  },
+  findWorkspaceDirectory: (file, workspaceFinder) =>
+    workspaceFinder.findWorkspaceDirectoryForFile(file, TY_WORKSPACE_FILES),
+  findLaunchConfig: (workspaceDirectory, binaryFinder) =>
+    binaryFinder.findLaunchConfig("ty", workspaceDirectory, ["server"]),
 };

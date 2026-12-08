@@ -1,4 +1,4 @@
-import type { Options } from "../options.ts";
+import type { OpencodeLspOptions as Options } from "../options.ts";
 import { callHierarchy } from "./definitions/call-hierarchy.ts";
 import { definition } from "./definitions/definition.ts";
 import { documentSymbols } from "./definitions/document-symbols.ts";

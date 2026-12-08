@@ -234,3 +234,7 @@ $RECYCLE.BIN/
 ### Custom ###
 # E2E language servers
 .e2e/
+
+# E2E language servers output
+test/e2e/fixtures/files/rust/target/
+test/e2e/fixtures/files/rust/Cargo.lock

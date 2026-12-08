@@ -1,5 +1,5 @@
 import { type Diagnostic, DiagnosticSeverity } from "vscode-languageserver-protocol";
-import type { SyncFileToServersResult } from "../lsp/manager.ts";
+import type { SyncFileToServersResult } from "../lsp/legacy.ts";
 
 export interface FileDiagnostics {
   file: string;

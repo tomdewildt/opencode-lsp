@@ -15,11 +15,11 @@ describe("registerEditHook", () => {
       ["/project/b.ts", [buildFakeDiagnostic("Broken by the write.")]],
       ["/project/a.ts", [buildFakeDiagnostic("Own.")]],
     ]);
-    const { toolApi, runHook } = buildFakeToolApi();
+    const { toolApi, sendHookEvent } = buildFakeToolApi();
     await registerEditHook(toolApi, manager, "/project", parseOptions({}));
 
     // Act
-    const content = await runHook({
+    const content = await sendHookEvent({
       tool: "write",
       input: { path: "a.ts" },
       result: { output: { target: "/project/a.ts" }, content: "Wrote a.ts" },
@@ -38,11 +38,11 @@ describe("registerEditHook", () => {
       ["/project/a.ts", [buildFakeDiagnostic("Own.")]],
       ["/project/b.ts", [buildFakeDiagnostic("Elsewhere.")]],
     ]);
-    const { toolApi, runHook } = buildFakeToolApi();
+    const { toolApi, sendHookEvent } = buildFakeToolApi();
     await registerEditHook(toolApi, manager, "/project", parseOptions({}));
 
     // Act
-    const content = await runHook({
+    const content = await sendHookEvent({
       tool: "edit",
       input: { path: "a.ts" },
       result: { output: {}, content: "Edited a.ts" },
@@ -55,11 +55,11 @@ describe("registerEditHook", () => {
 
   it("leaves results alone for tools that change no files", async () => {
     // Arrange
-    const { toolApi, runHook } = buildFakeToolApi();
+    const { toolApi, sendHookEvent } = buildFakeToolApi();
     await registerEditHook(toolApi, new FakeLspManager(), "/project", parseOptions({}));
 
     // Act
-    const content = await runHook({
+    const content = await sendHookEvent({
       tool: "grep",
       input: { pattern: "x" },
       result: { output: {}, content: "1 match" },

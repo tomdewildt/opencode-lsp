@@ -1,7 +1,7 @@
 import path from "node:path";
 import { pathToFileURL } from "node:url";
-import { findMarkerDirectoryForFile } from "../workspace.ts";
-import { buildBinaryNotFound, buildLaunchConfig, findBinary, findNodeModule, type ServerDefinition } from "./server.ts";
+
+import type { LspServerDefinition } from "../types.ts";
 
 const ESLINT_EXTENSIONS = [".ts", ".tsx", ".js", ".jsx", ".mjs", ".cjs", ".mts", ".cts", ".vue"];
 const ESLINT_WORKSPACE_FILES = [
@@ -21,7 +21,7 @@ const ESLINT_WORKSPACE_FILES = [
 
 // The server asks the client for these settings and stays silent without them; the defaults editors send. The rules
 // themselves still come from the project's ESLint config.
-function buildEslintClientSettings(workspaceDirectory: string) {
+function buildEslintWorkspaceConfiguration(workspaceDirectory: string) {
   return {
     validate: "on",
     run: "onType",
@@ -43,22 +43,19 @@ function buildEslintClientSettings(workspaceDirectory: string) {
   };
 }
 
-export const eslint: ServerDefinition = {
+export const eslint: LspServerDefinition = {
   id: "eslint",
   extensions: ESLINT_EXTENSIONS,
-  findWorkspaceDirectory: (file, projectDirectory) =>
-    findMarkerDirectoryForFile(file, projectDirectory, ESLINT_WORKSPACE_FILES),
-  async findLaunchConfig(workspaceDirectory) {
-    const [manifest, binary] = await Promise.all([
-      findNodeModule(workspaceDirectory, path.join("eslint", "package.json")),
-      findBinary("vscode-eslint-language-server", workspaceDirectory),
-    ]);
+  findWorkspaceDirectory: (file, workspaceFinder) =>
+    workspaceFinder.findMarkerDirectoryForFile(file, ESLINT_WORKSPACE_FILES),
+  async findLaunchConfig(workspaceDirectory, binaryFinder) {
+    const manifest = await binaryFinder.findNodeModule(workspaceDirectory, path.join("eslint", "package.json"));
     if (!manifest) {
-      return { reason: "eslint not installed in project" };
+      return { status: "unavailable", reason: "eslint not installed in project" };
     }
 
-    return binary
-      ? buildLaunchConfig(binary, ["--stdio"], { settings: buildEslintClientSettings(workspaceDirectory) })
-      : buildBinaryNotFound("vscode-eslint-language-server");
+    return binaryFinder.findLaunchConfig("vscode-eslint-language-server", workspaceDirectory, ["--stdio"], {
+      workspaceConfiguration: buildEslintWorkspaceConfiguration(workspaceDirectory),
+    });
   },
 };

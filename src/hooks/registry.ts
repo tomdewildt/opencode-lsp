@@ -1,6 +1,6 @@
 import type { Plugin } from "@opencode/plugin";
-import type { LspManager } from "../lsp/manager.ts";
-import type { Options } from "../options.ts";
+import type { LegacyLspManager as LspManager } from "../lsp/legacy.ts";
+import type { OpencodeLspOptions as Options } from "../options.ts";
 import { registerEditHook } from "./definitions/edit.ts";
 import { registerReadHook } from "./definitions/read.ts";
 

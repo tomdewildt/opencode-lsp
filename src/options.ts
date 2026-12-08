@@ -3,12 +3,12 @@ import { DiagnosticSeverity } from "vscode-languageserver-protocol";
 
 const DEFAULT_IDLE_TIMEOUT_MS = 600_000;
 const DEFAULT_DIAGNOSTICS_TIMEOUT_MS = 5000;
-const SEVERITY_BY_NAME: Readonly<Record<string, DiagnosticSeverity>> = {
-  error: DiagnosticSeverity.Error,
-  warning: DiagnosticSeverity.Warning,
-  info: DiagnosticSeverity.Information,
-  hint: DiagnosticSeverity.Hint,
-};
+const SEVERITY_BY_NAME: ReadonlyMap<string, DiagnosticSeverity> = new Map([
+  ["error", DiagnosticSeverity.Error],
+  ["warning", DiagnosticSeverity.Warning],
+  ["info", DiagnosticSeverity.Information],
+  ["hint", DiagnosticSeverity.Hint],
+]);
 
 export interface OpencodeLspServerOverride {
   disabled?: boolean;
@@ -122,5 +122,5 @@ function parseSeverity(value: unknown): DiagnosticSeverity {
   if (typeof value !== "string") {
     return DiagnosticSeverity.Error;
   }
-  return SEVERITY_BY_NAME[value] ?? DiagnosticSeverity.Error;
+  return SEVERITY_BY_NAME.get(value) ?? DiagnosticSeverity.Error;
 }

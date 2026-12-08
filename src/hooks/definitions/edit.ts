@@ -8,27 +8,36 @@ interface EditTool {
   shouldReportRelatedFiles: boolean;
 }
 
-const EDIT_TOOLS_BY_NAME: Readonly<Record<string, EditTool>> = {
-  edit: {
-    findEditedFiles: ({ input }) => [getToolField(input, "path")],
-    shouldReportRelatedFiles: false,
-  },
-  write: {
-    findEditedFiles: ({ input, result }) => [getToolField(result.output, "target") ?? getToolField(input, "path")],
-    shouldReportRelatedFiles: true,
-  },
-  patch: {
-    findEditedFiles: ({ result }) => findFilesEditedByPatch(result.metadata),
-    shouldReportRelatedFiles: false,
-  },
-};
+const EDIT_TOOLS_BY_NAME: ReadonlyMap<string, EditTool> = new Map([
+  [
+    "edit",
+    {
+      findEditedFiles: ({ input }) => [getToolField(input, "path")],
+      shouldReportRelatedFiles: false,
+    },
+  ],
+  [
+    "write",
+    {
+      findEditedFiles: ({ input, result }) => [getToolField(result.output, "target") ?? getToolField(input, "path")],
+      shouldReportRelatedFiles: true,
+    },
+  ],
+  [
+    "patch",
+    {
+      findEditedFiles: ({ result }) => findFilesEditedByPatch(result.metadata),
+      shouldReportRelatedFiles: false,
+    },
+  ],
+]);
 
 export const edit: HookDefinition = {
   name: "edit",
-  toolNames: Object.keys(EDIT_TOOLS_BY_NAME),
-  findFiles: (event) => EDIT_TOOLS_BY_NAME[event.tool]?.findEditedFiles(event) ?? [],
+  toolNames: [...EDIT_TOOLS_BY_NAME.keys()],
+  findFiles: (event) => EDIT_TOOLS_BY_NAME.get(event.tool)?.findEditedFiles(event) ?? [],
   sendRequest: async (files, event, options, directory, service) => {
-    const { shouldReportRelatedFiles } = EDIT_TOOLS_BY_NAME[event.tool];
+    const shouldReportRelatedFiles = EDIT_TOOLS_BY_NAME.get(event.tool)?.shouldReportRelatedFiles ?? false;
     try {
       const report = await service.diagnoseFiles(files, {
         timeoutMs: options.diagnosticsTimeoutMs,

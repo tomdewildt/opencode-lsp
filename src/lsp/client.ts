@@ -110,23 +110,29 @@ export class LspClient {
 
   readonly #fileWatchersByRegistrationID = new Map<string, Array<FileSystemWatcher>>();
   readonly #pullRegistrationsByID = new Map<string, DiagnosticRegistrationOptions>();
-  readonly #registrationHandlersByMethod: Readonly<Record<string, LspRegistrationHandler>> = {
-    [DocumentDiagnosticRequest.method]: {
-      add: ({ id, registerOptions }) =>
-        // oxlint-disable-next-line typescript/no-unsafe-type-assertion
-        this.#pullRegistrationsByID.set(id, registerOptions as DiagnosticRegistrationOptions),
-      remove: ({ id }) => this.#pullRegistrationsByID.delete(id),
-    },
-    [DidChangeWatchedFilesNotification.method]: {
-      add: ({ id, registerOptions }) =>
-        this.#fileWatchersByRegistrationID.set(
-          id,
+  readonly #registrationHandlersByMethod: ReadonlyMap<string, LspRegistrationHandler> = new Map([
+    [
+      DocumentDiagnosticRequest.method,
+      {
+        add: ({ id, registerOptions }) =>
           // oxlint-disable-next-line typescript/no-unsafe-type-assertion
-          (registerOptions as DidChangeWatchedFilesRegistrationOptions).watchers,
-        ),
-      remove: ({ id }) => this.#fileWatchersByRegistrationID.delete(id),
-    },
-  };
+          this.#pullRegistrationsByID.set(id, registerOptions as DiagnosticRegistrationOptions),
+        remove: ({ id }) => this.#pullRegistrationsByID.delete(id),
+      },
+    ],
+    [
+      DidChangeWatchedFilesNotification.method,
+      {
+        add: ({ id, registerOptions }) =>
+          this.#fileWatchersByRegistrationID.set(
+            id,
+            // oxlint-disable-next-line typescript/no-unsafe-type-assertion
+            (registerOptions as DidChangeWatchedFilesRegistrationOptions).watchers,
+          ),
+        remove: ({ id }) => this.#fileWatchersByRegistrationID.delete(id),
+      },
+    ],
+  ]);
   readonly #requestedUrisByResolvedUri = new Map<DocumentUri, DocumentUri>();
   readonly #syncedDocumentsByUri = new Map<DocumentUri, LspSyncedDocument>();
 
@@ -373,7 +379,7 @@ export class LspClient {
     syncedDocument: LspSyncedDocument | undefined,
   ): LspSyncNotification {
     if (!syncedDocument) {
-      const languageId = this.#config.languageId ?? LANGUAGE_IDS[path.extname(uri)] ?? "plaintext";
+      const languageId = this.#config.languageId ?? LANGUAGE_IDS.get(path.extname(uri)) ?? "plaintext";
       return {
         method: DidOpenTextDocumentNotification.method,
         params: { textDocument: { uri, languageId, version, text } },
@@ -465,7 +471,7 @@ export class LspClient {
 
   #recordRegistrations({ registrations }: RegistrationParams): void {
     for (const registration of registrations) {
-      this.#registrationHandlersByMethod[registration.method]?.add(registration);
+      this.#registrationHandlersByMethod.get(registration.method)?.add(registration);
     }
     this.#registrationCount += 1;
     this.#events.emit("change");
@@ -473,7 +479,7 @@ export class LspClient {
 
   #recordUnregistrations({ unregisterations }: UnregistrationParams): void {
     for (const unregistration of unregisterations) {
-      this.#registrationHandlersByMethod[unregistration.method]?.remove(unregistration);
+      this.#registrationHandlersByMethod.get(unregistration.method)?.remove(unregistration);
     }
     this.#registrationCount += 1;
     this.#events.emit("change");

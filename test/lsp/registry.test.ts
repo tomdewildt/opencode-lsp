@@ -137,7 +137,7 @@ describe("DEFAULT_SERVER_DEFINITIONS", () => {
     // Assert
     for (const definition of DEFAULT_SERVER_DEFINITIONS) {
       for (const extension of definition.extensions === "all" ? [] : definition.extensions) {
-        expect(LANGUAGE_IDS[extension], `${definition.id} ${extension}`).toBeDefined();
+        expect(LANGUAGE_IDS.get(extension), `${definition.id} ${extension}`).toBeDefined();
       }
     }
   });

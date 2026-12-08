@@ -13,16 +13,6 @@ import type {
   LspServerStatus,
 } from "./types.ts";
 
-type LspServerEvent =
-  | "start"
-  | "started"
-  | "unavailable"
-  | "startFailed"
-  | "crashed"
-  | "gaveUp"
-  | "stopped"
-  | "disposed";
-
 const SERVER_MAX_RESTARTS_AFTER_CRASH = 3;
 const SERVER_STATE_TRANSITIONS: Readonly<Record<LspServerState, Partial<Record<LspServerEvent, LspServerState>>>> = {
   idle: { start: "starting", disposed: "stopped" },
@@ -33,6 +23,16 @@ const SERVER_STATE_TRANSITIONS: Readonly<Record<LspServerState, Partial<Record<L
   unavailable: { disposed: "stopped" },
   stopped: {},
 };
+
+type LspServerEvent =
+  | "start"
+  | "started"
+  | "unavailable"
+  | "startFailed"
+  | "crashed"
+  | "gaveUp"
+  | "stopped"
+  | "disposed";
 
 export class LspServer {
   readonly serverID: string;

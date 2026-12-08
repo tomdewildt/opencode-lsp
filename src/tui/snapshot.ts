@@ -2,8 +2,8 @@ import path from "node:path";
 
 import type { LspManager } from "../lsp/manager.ts";
 import type { OpencodeRpcApi } from "../types.ts";
-import { OpencodeLspRpc } from "./rpc.ts";
-import type { OpencodeLspPluginSnapshot } from "./rpc.ts";
+import { TuiRpc } from "./rpc.ts";
+import type { TuiSnapshot } from "./rpc.ts";
 
 export async function registerSnapshot(
   isEnabled: boolean,
@@ -11,13 +11,13 @@ export async function registerSnapshot(
   api: OpencodeRpcApi,
   manager: LspManager,
 ): Promise<{ dispose: () => Promise<void> }> {
-  const buildSnapshot = (): OpencodeLspPluginSnapshot => {
+  const buildSnapshot = (): TuiSnapshot => {
     if (!isEnabled) {
       return { isEnabled: false, servers: [] };
     }
     return buildPluginSnapshot(directory, manager);
   };
-  const registration = await api.register(OpencodeLspRpc, { snapshot: async () => buildSnapshot() });
+  const registration = await api.register(TuiRpc, { snapshot: async () => buildSnapshot() });
 
   manager.addServerStatusListener(
     () => void registration.events.emit("updated", buildSnapshot()).catch(() => undefined),
@@ -26,7 +26,7 @@ export async function registerSnapshot(
   return registration;
 }
 
-function buildPluginSnapshot(directory: string, manager: LspManager): OpencodeLspPluginSnapshot {
+function buildPluginSnapshot(directory: string, manager: LspManager): TuiSnapshot {
   return {
     isEnabled: true,
     servers: manager.getServerStatuses().map(({ serverID, workspaceDirectory, state }) => ({

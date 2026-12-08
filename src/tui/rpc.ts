@@ -2,23 +2,23 @@ import { Rpc } from "@opencode/plugin/rpc";
 
 import type { LspServerState } from "../lsp/types.ts";
 
-export const EMPTY_OPENCODE_LSP_PLUGIN_SNAPSHOT: OpencodeLspPluginSnapshot = { isEnabled: true, servers: [] };
 export const OPENCODE_LSP_PLUGIN_ID = "tomdewildt.lsp";
+export const EMPTY_TUI_SNAPSHOT: TuiSnapshot = { isEnabled: true, servers: [] };
 
 const EMPTY_OBJECT_SCHEMA = { type: "object", additionalProperties: false } as const;
 
-export type OpencodeLspPluginServerSnapshot = {
+export type TuiServerSnapshot = {
   serverID: string;
   workspaceDirectory: string;
   state: LspServerState;
 };
 
-export type OpencodeLspPluginSnapshot = {
+export type TuiSnapshot = {
   isEnabled: boolean;
-  servers: Array<OpencodeLspPluginServerSnapshot>;
+  servers: Array<TuiServerSnapshot>;
 };
 
-export const OpencodeLspRpc = Rpc.define({
+export const TuiRpc = Rpc.define({
   id: OPENCODE_LSP_PLUGIN_ID,
   methods: {
     snapshot: {

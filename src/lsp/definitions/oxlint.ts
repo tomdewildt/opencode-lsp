@@ -1,7 +1,7 @@
 import type { LspServerDefinition } from "../types.ts";
 
 const OXLINT_EXTENSIONS = [".ts", ".tsx", ".js", ".jsx", ".mjs", ".cjs", ".mts", ".cts", ".vue", ".astro", ".svelte"];
-const OXLINT_WORKSPACE_FILES = [".oxlintrc.json"];
+const OXLINT_WORKSPACE_FILES = [".oxlintrc.json", ".oxlintrc.jsonc", "oxlint.config.ts", "oxlint.config.mts"];
 
 export const oxlint: LspServerDefinition = {
   id: "oxlint",

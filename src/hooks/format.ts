@@ -5,13 +5,8 @@ import type { Diagnostic, DiagnosticSeverity } from "vscode-languageserver-proto
 import type { OpencodeLspOptions } from "../options.ts";
 import type { DiagnosedFile, DiagnosticsReport, RelatedFile } from "../service.ts";
 import { DIAGNOSTICS_TOOL_NAME } from "../tools/definitions/diagnostics.ts";
-import {
-  formatDiagnostic,
-  formatDiagnosticsBlock,
-  formatIncompleteDiagnosticsNote,
-  formatSeverityNoun,
-  getReportedDiagnostics,
-} from "../tools/format.ts";
+import { formatDiagnostic, formatSeverityNoun, getReportedDiagnostics } from "../tools/format.ts";
+import { PLUGIN_ID } from "../tui/rpc.ts";
 
 const MAX_REPORTED_DIAGNOSTICS_PER_FILE = 20;
 const MAX_REPORTED_RELATED_FILES = 5;
@@ -26,17 +21,15 @@ export function formatDiagnosticsReport(
   report: DiagnosticsReport,
   directory: string,
   options: OpencodeLspOptions,
-): string {
-  const diagnosedFileSections = report.diagnosedFiles.flatMap((diagnosedFile) => {
-    const label = path.relative(directory, diagnosedFile.file);
-    const heading = report.diagnosedFiles.length > 1 ? `in ${label}` : "in this file";
-    return formatDiagnosedFileSections(diagnosedFile, label, heading, options);
-  });
+): Array<string> {
+  const diagnosedFileBlocks = report.diagnosedFiles
+    .map((diagnosedFile) => formatDiagnosedFileBlock(diagnosedFile, directory, options))
+    .filter((block) => block !== undefined);
 
-  const relatedFiles = buildChangedRelatedFiles(report.relatedFiles, options.severity);
-  const relatedFileSections = formatRelatedFileSections(relatedFiles, options);
+  const relatedFiles = buildChangedRelatedFiles(report.relatedFiles, directory, options.severity);
+  const relatedFileBlocks = formatRelatedFileBlocks(relatedFiles, options);
 
-  return [...diagnosedFileSections, ...relatedFileSections].map((section) => `\n\n${section}`).join("");
+  return [...diagnosedFileBlocks, ...relatedFileBlocks];
 }
 
 function hasReportedDiagnosticsChanged(
@@ -50,94 +43,114 @@ function hasReportedDiagnosticsChanged(
 
 function buildChangedRelatedFiles(
   files: ReadonlyArray<RelatedFile>,
+  directory: string,
   severity: DiagnosticSeverity,
 ): Array<ReportedFile> {
   return files
     .values()
     .filter((file) => hasReportedDiagnosticsChanged(file, severity))
     .map(({ file, currentDiagnostics }) => ({
-      file,
+      file: path.relative(directory, file),
       diagnostics: getReportedDiagnostics(currentDiagnostics, severity),
     }))
     .filter(({ diagnostics }) => diagnostics.length > 0)
     .toArray();
 }
 
-function formatDiagnosedFileSections(
+function formatAttributeValue(value: string): string {
+  return value.replaceAll("&", "&amp;").replaceAll('"', "&quot;").replaceAll("<", "&lt;");
+}
+
+function formatDiagnosedFileBlock(
   diagnosedFile: DiagnosedFile,
-  label: string,
-  heading: string,
+  directory: string,
   options: OpencodeLspOptions,
-): Array<string> {
-  const notes = diagnosedFile.failedServers.map((failure) => formatIncompleteDiagnosticsNote(label, failure));
-
+): string | undefined {
+  const file = path.relative(directory, diagnosedFile.file);
   const diagnostics = getReportedDiagnostics(diagnosedFile.diagnostics, options.severity);
-  if (diagnostics.length === 0) {
-    return notes;
+  const { failedServers } = diagnosedFile;
+  if (diagnostics.length === 0 && failedServers.length === 0) {
+    return undefined;
   }
 
-  const block = formatReportedFileBlock(
-    { file: diagnosedFile.file, diagnostics },
+  const attributes: Record<string, string> = {};
+  const instructions: Array<string> = [];
+  if (diagnostics.length > 0) {
+    instructions.push(`Fix these ${formatSeverityNoun(options.severity)}.`);
+  }
+  if (failedServers.length > 0) {
+    attributes.incomplete = failedServers.map((failure) => failure.serverID).join(", ");
+    instructions.push("Some servers did not report: re-check later or run the project's type checker.");
+  }
+
+  return formatReportedFileBlock(
+    { file, diagnostics },
+    attributes,
     MAX_REPORTED_DIAGNOSTICS_PER_FILE,
+    instructions.join(" "),
     options,
   );
-
-  return [`LSP ${formatSeverityNoun(options.severity)} detected ${heading}, please fix:\n${block}`, ...notes];
 }
 
-function formatHiddenNote(note: string, hint: string, options: OpencodeLspOptions): string {
+function formatHiddenFileBlock({ file }: ReportedFile, options: OpencodeLspOptions): string {
+  const change = `Your edit changed ${formatSeverityNoun(options.severity)} here that are not shown.`;
+  const instruction = options.tools[DIAGNOSTICS_TOOL_NAME]?.disabled
+    ? "Run the project's type checker to see them."
+    : `Call ${DIAGNOSTICS_TOOL_NAME} with path "${file}" to read them.`;
+  return formatHookBlock({ file }, [`${change} ${instruction}`]);
+}
+
+function formatHookBlock(attributes: Record<string, string>, lines: ReadonlyArray<string>): string {
+  const formattedAttributes = Object.entries({ hook: PLUGIN_ID, ...attributes })
+    .map(([name, value]) => ` ${name}="${formatAttributeValue(value)}"`)
+    .join("");
+  return `<diagnostics${formattedAttributes}>\n${lines.join("\n")}\n</diagnostics>`;
+}
+
+function formatInstruction(instruction: string, hint: string, options: OpencodeLspOptions): string {
   if (options.tools[DIAGNOSTICS_TOOL_NAME]?.disabled) {
-    return note;
+    return instruction;
   }
-  return `${note} ${hint}`;
+  return `${instruction} ${hint}`;
 }
 
-function formatHiddenRelatedFilesNote(files: ReadonlyArray<ReportedFile>, options: OpencodeLspOptions): string {
-  const noun = files.length === 1 ? "file" : "files";
-  const list = files.map(({ file, diagnostics }) => `${file} (${diagnostics.length})`).join(", ");
+function formatRelatedFileBlocks(files: ReadonlyArray<ReportedFile>, options: OpencodeLspOptions): Array<string> {
+  const instruction = `Your edit changed these ${formatSeverityNoun(options.severity)}: fix them.`;
 
-  return formatHiddenNote(
-    `LSP ${formatSeverityNoun(options.severity)} also changed in ${files.length} more ${noun}: ${list}.`,
-    `Call ${DIAGNOSTICS_TOOL_NAME} with their path to read them.`,
-    options,
-  );
-}
-
-function formatRelatedFileSections(files: ReadonlyArray<ReportedFile>, options: OpencodeLspOptions): Array<string> {
-  const sections: Array<string> = [];
+  const blocks: Array<string> = [];
   let remaining = MAX_REPORTED_RELATED_FILE_DIAGNOSTICS;
   for (const reportedFile of files) {
-    if (sections.length === MAX_REPORTED_RELATED_FILES || remaining === 0) {
+    if (blocks.length === MAX_REPORTED_RELATED_FILES || remaining === 0) {
       break;
     }
 
     const limit = Math.min(MAX_REPORTED_DIAGNOSTICS_PER_FILE, remaining);
-    const block = formatReportedFileBlock(reportedFile, limit, options);
-    sections.push(`LSP ${formatSeverityNoun(options.severity)} detected in other files:\n${block}`);
+    blocks.push(formatReportedFileBlock(reportedFile, {}, limit, instruction, options));
     remaining -= Math.min(reportedFile.diagnostics.length, limit);
   }
 
-  const hiddenFiles = files.slice(sections.length);
-  if (hiddenFiles.length > 0) {
-    sections.push(formatHiddenRelatedFilesNote(hiddenFiles, options));
-  }
-  return sections;
+  const hiddenFileBlocks = files.slice(blocks.length).map((file) => formatHiddenFileBlock(file, options));
+  return [...blocks, ...hiddenFileBlocks];
 }
 
 function formatReportedFileBlock(
   { file, diagnostics }: ReportedFile,
+  attributes: Record<string, string>,
   limit: number,
+  instruction: string,
   options: OpencodeLspOptions,
 ): string {
+  const lines = diagnostics.slice(0, limit).map(formatDiagnostic);
+
   const hiddenDiagnosticCount = diagnostics.length - limit;
   if (hiddenDiagnosticCount <= 0) {
-    return formatDiagnosticsBlock(file, diagnostics);
+    return formatHookBlock({ file, ...attributes }, [...lines, instruction]);
   }
 
-  const note = formatHiddenNote(
+  const hint = `Call ${DIAGNOSTICS_TOOL_NAME} with path "${file}" and offset ${limit} to read the rest.`;
+  return formatHookBlock({ file, ...attributes }, [
+    ...lines,
     `... and ${hiddenDiagnosticCount} more.`,
-    `Call ${DIAGNOSTICS_TOOL_NAME} with path "${file}" and offset ${limit} to read them.`,
-    options,
-  );
-  return formatDiagnosticsBlock(file, diagnostics.slice(0, limit), note);
+    formatInstruction(instruction, hint, options),
+  ]);
 }

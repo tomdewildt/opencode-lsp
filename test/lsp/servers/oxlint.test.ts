@@ -36,4 +36,38 @@ describe("oxlint", () => {
     // Assert
     expect(workspaceDirectory).toBeUndefined();
   });
+
+  it("uses the nearest directory that depends on oxlint without a config file", async () => {
+    // Arrange
+    const projectDirectory = await writeFakeProject({
+      "app/package.json": '{ "devDependencies": { "oxlint": "^1.0.0" } }',
+      "app/src/main.ts": "",
+    });
+
+    // Act
+    const workspaceDirectory = await oxlint.findWorkspaceDirectory(
+      path.join(projectDirectory, "app/src/main.ts"),
+      new LspWorkspaceFinder(projectDirectory),
+    );
+
+    // Assert
+    expect(workspaceDirectory).toBe(path.join(projectDirectory, "app"));
+  });
+
+  it("does not start for a package.json without oxlint", async () => {
+    // Arrange
+    const projectDirectory = await writeFakeProject({
+      "package.json": '{ "devDependencies": { "eslint": "^9.0.0" } }',
+      "src/main.ts": "",
+    });
+
+    // Act
+    const workspaceDirectory = await oxlint.findWorkspaceDirectory(
+      path.join(projectDirectory, "src/main.ts"),
+      new LspWorkspaceFinder(projectDirectory),
+    );
+
+    // Assert
+    expect(workspaceDirectory).toBeUndefined();
+  });
 });

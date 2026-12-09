@@ -118,4 +118,33 @@ describe("LspWorkspaceFinder", () => {
     // Assert
     expect(isInProject).toBe(expected);
   });
+
+  it.each([
+    ["a dependency", '{ "dependencies": { "oxlint": "^1.0.0" } }', true],
+    ["a dev dependency", '{ "devDependencies": { "oxlint": "^1.0.0" } }', true],
+    ["a peer dependency", '{ "peerDependencies": { "oxlint": "^1.0.0" } }', false],
+    ["another dependency", '{ "devDependencies": { "eslint": "^9.0.0" } }', false],
+    ["an unparsable package.json", "{ oxlint", false],
+  ] as const)("finds a dependency in %s: %p", async (_case, packageJson, isExpected) => {
+    // Arrange
+    const dependencyDirectory = await writeFakeProject({ "package.json": packageJson });
+    const finder = new LspWorkspaceFinder(dependencyDirectory);
+
+    // Act
+    const hasDependency = await finder.hasPackageJsonDependency(dependencyDirectory, "oxlint");
+
+    // Assert
+    expect(hasDependency).toBe(isExpected);
+  });
+
+  it("has no dependency without a package.json", async () => {
+    // Arrange
+    const finder = new LspWorkspaceFinder(projectDirectory);
+
+    // Act
+    const hasDependency = await finder.hasPackageJsonDependency(projectDirectory, "oxlint");
+
+    // Assert
+    expect(hasDependency).toBe(false);
+  });
 });

@@ -152,7 +152,7 @@ go install golang.org/x/tools/gopls@latest
 
 #### oxlint
 
-Oxlint for JavaScript and TypeScript, only in projects with an `.oxlintrc.json`. Must be installed in the project. [Docs](https://oxc.rs/docs/guide/usage/linter/editors).
+Oxlint for JavaScript and TypeScript, only in projects with an oxlint config file or `oxlint` as a dependency. Must be installed in the project. [Docs](https://oxc.rs/docs/guide/usage/linter/editors).
 
 ```sh
 npm add -D oxlint
@@ -168,7 +168,7 @@ npm install -g pyright
 
 #### ruff
 
-Ruff for Python, only in projects with a `ruff.toml`, `.ruff.toml` or `[tool.ruff]` in `pyproject.toml`. [Docs](https://docs.astral.sh/ruff/installation/).
+Ruff for Python, only in projects with a ruff config file or a `pyproject.toml` that mentions ruff. [Docs](https://docs.astral.sh/ruff/installation/).
 
 ```sh
 uv tool install ruff@latest

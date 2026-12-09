@@ -26,8 +26,8 @@ describe("registerHooks", () => {
 
     // Assert
     expect(content).toBe(
-      "Edited.\n\nLSP errors detected in this file, please fix:\n" +
-        `<diagnostics file="/project/src/a.ts">\nERROR [3:1] Cannot find name 'x'.\n</diagnostics>`,
+      "Edited.\n\n" +
+        `<diagnostics hook="tomdewildt.lsp" file="src/a.ts">\nERROR [3:1] Cannot find name 'x'.\nFix these errors.\n</diagnostics>`,
     );
     expect(service.diagnoseRequests).toEqual([
       { files: ["/project/src/a.ts"], options: { timeoutMs: 5000, shouldReportRelatedFiles: false } },
@@ -50,7 +50,7 @@ describe("registerHooks", () => {
     });
 
     // Assert
-    expect(content).toContain("LSP diagnostics detected in this file");
+    expect(content).toContain("Fix these diagnostics.");
     expect(content).toContain("WARN [1:1] Unused.");
   });
 
@@ -92,7 +92,7 @@ describe("registerHooks", () => {
     expect(content).toContain("error 19");
     expect(content).not.toContain("error 20");
     expect(content).toContain(
-      '... and 3 more. Call lsp_diagnostics with path "/project/src/a.ts" and offset 20 to read them.\n</diagnostics>',
+      '... and 3 more.\nFix these errors. Call lsp_diagnostics with path "src/a.ts" and offset 20 to read the rest.\n</diagnostics>',
     );
   });
 
@@ -112,7 +112,7 @@ describe("registerHooks", () => {
     });
 
     // Assert
-    expect(content).toContain("... and 3 more.\n</diagnostics>");
+    expect(content).toContain("... and 3 more.\nFix these errors.\n</diagnostics>");
     expect(content).not.toContain("lsp_diagnostics");
   });
 
@@ -140,12 +140,12 @@ describe("registerHooks", () => {
 
     // Assert
     expect(content).toBe(
-      "\n\nLSP diagnostics for src/a.ts are incomplete (typescript: did not respond within 5s). Re-check later or run the project's type checker." +
-        "\n\nLSP diagnostics for src/a.ts are incomplete (pyright: crashed 4 times). Re-check later or run the project's type checker.",
+      '\n\n<diagnostics hook="tomdewildt.lsp" file="src/a.ts" incomplete="typescript, pyright">\n' +
+        "Some servers did not report: re-check later or run the project's type checker.\n</diagnostics>",
     );
   });
 
-  it("gives every file of a patch its own heading and skips deleted files", async () => {
+  it("gives every file of a patch its own block and skips deleted files", async () => {
     // Arrange
     const { service, sendHookEvent } = await registerFakeHooks();
     service.diagnosticsReport = {
@@ -174,8 +174,8 @@ describe("registerHooks", () => {
     });
 
     // Assert
-    expect(content).toContain("LSP errors detected in a.ts, please fix:");
-    expect(content).toContain("LSP errors detected in b.ts, please fix:");
+    expect(content).toContain('<diagnostics hook="tomdewildt.lsp" file="a.ts">\nERROR [1:1] A.');
+    expect(content).toContain('<diagnostics hook="tomdewildt.lsp" file="b.ts">\nERROR [1:1] B.');
     expect(service.diagnoseRequests[0].files).toEqual(["/project/a.ts", "/project/b.ts"]);
   });
 
@@ -195,8 +195,9 @@ describe("registerHooks", () => {
     });
 
     // Assert
-    expect(content).toContain('LSP errors detected in other files:\n<diagnostics file="/project/broken.ts">');
-    expect(content).not.toContain("/project/old.ts");
+    expect(content).toContain('<diagnostics hook="tomdewildt.lsp" file="broken.ts">');
+    expect(content).toContain("Your edit changed these errors: fix them.\n</diagnostics>");
+    expect(content).not.toContain("old.ts");
     expect(service.diagnoseRequests).toEqual([
       { files: ["/project/src/a.ts"], options: { timeoutMs: 5000, shouldReportRelatedFiles: true } },
     ]);
@@ -218,10 +219,10 @@ describe("registerHooks", () => {
     });
 
     // Assert
-    expect(content).toContain('<diagnostics file="/project/e.ts">');
-    expect(content).not.toContain('<diagnostics file="/project/f.ts">');
+    expect(content).toContain('file="e.ts"');
+    expect(content).not.toContain('file="f.ts">\nERROR');
     expect(content).toEndWith(
-      "LSP errors also changed in 1 more file: /project/f.ts (1). Call lsp_diagnostics with their path to read them.",
+      '<diagnostics hook="tomdewildt.lsp" file="f.ts">\nYour edit changed errors here that are not shown. Call lsp_diagnostics with path "f.ts" to read them.\n</diagnostics>',
     );
   });
 
@@ -245,19 +246,66 @@ describe("registerHooks", () => {
     });
 
     // Assert
-    expect(content).toContain('<diagnostics file="/project/a.ts">');
-    expect(content).toContain('... and 5 more. Call lsp_diagnostics with path "/project/a.ts" and offset 20');
-    expect(content).toContain('<diagnostics file="/project/b.ts">');
-    expect(content).toContain('... and 15 more. Call lsp_diagnostics with path "/project/b.ts" and offset 10');
-    expect(content).not.toContain('<diagnostics file="/project/c.ts">');
-    expect(content).toContain("also changed in 1 more file: /project/c.ts (1).");
+    expect(content).toContain('file="a.ts"');
+    expect(content).toContain('Call lsp_diagnostics with path "a.ts" and offset 20');
+    expect(content).toContain('file="b.ts"');
+    expect(content).toContain(
+      '... and 15 more.\nYour edit changed these errors: fix them. Call lsp_diagnostics with path "b.ts" and offset 10',
+    );
+    expect(content).not.toContain('file="c.ts">\nERROR');
+    expect(content).toContain('file="c.ts">\nYour edit changed errors here that are not shown.');
   });
 
-  it("adds a text part when the content is a list", async () => {
+  it("tells the model to run the type checker for the rest when the diagnostics tool is disabled", async () => {
+    // Arrange
+    const { service, sendHookEvent } = await registerFakeHooks({ tools: { lsp_diagnostics: { disabled: true } } });
+    service.diagnosticsReport = {
+      diagnosedFiles: [buildFakeDiagnosedFile()],
+      relatedFiles: ["a", "b", "c", "d", "e", "f"].map((name) => buildFakeRelatedFile(`/project/${name}.ts`, 1)),
+    };
+
+    // Act
+    const content = await sendHookEvent({
+      tool: "write",
+      input: { path: "src/a.ts" },
+      result: { output: {}, content: "" },
+    });
+
+    // Assert
+    expect(content).toEndWith(
+      '<diagnostics hook="tomdewildt.lsp" file="f.ts">\nYour edit changed errors here that are not shown. Run the project\'s type checker to see them.\n</diagnostics>',
+    );
+  });
+
+  it("escapes attribute values", async () => {
     // Arrange
     const { service, sendHookEvent } = await registerFakeHooks();
     service.diagnosticsReport = {
-      diagnosedFiles: [buildFakeDiagnosedFile({ diagnostics: [buildFakeDiagnostic("Broken.", 1)] })],
+      diagnosedFiles: [
+        buildFakeDiagnosedFile({ file: '/project/a"&<b.ts', diagnostics: [buildFakeDiagnostic("Broken.", 1)] }),
+      ],
+      relatedFiles: [],
+    };
+
+    // Act
+    const content = await sendHookEvent({
+      tool: "edit",
+      input: { path: 'a"&<b.ts' },
+      result: { output: {}, content: "" },
+    });
+
+    // Assert
+    expect(content).toContain('file="a&quot;&amp;&lt;b.ts"');
+  });
+
+  it("adds one text part per block when the content is a list", async () => {
+    // Arrange
+    const { service, sendHookEvent } = await registerFakeHooks();
+    service.diagnosticsReport = {
+      diagnosedFiles: [
+        buildFakeDiagnosedFile({ file: "/project/a.ts", diagnostics: [buildFakeDiagnostic("A.", 1)] }),
+        buildFakeDiagnosedFile({ file: "/project/b.ts", diagnostics: [buildFakeDiagnostic("B.", 1)] }),
+      ],
       relatedFiles: [],
     };
 
@@ -269,8 +317,9 @@ describe("registerHooks", () => {
     })) as Array<{ type: string; text: string }>;
 
     // Assert
-    expect(content).toHaveLength(2);
-    expect(content[1].text).toContain("ERROR [1:1] Broken.");
+    expect(content).toHaveLength(3);
+    expect(content[1].text).toStartWith('<diagnostics hook="tomdewildt.lsp" file="a.ts">');
+    expect(content[2].text).toStartWith('<diagnostics hook="tomdewildt.lsp" file="b.ts">');
   });
 
   it("leaves the result alone when the edited file is clean", async () => {

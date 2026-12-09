@@ -46,8 +46,8 @@ export const edit: HookDefinition = {
         timeoutMs: options.diagnosticsTimeoutMs,
         shouldReportRelatedFiles,
       });
-      const text = formatDiagnosticsReport(report, directory, options);
-      event.result = { ...event.result, content: buildToolResultContent(event.result.content, text) };
+      const blocks = formatDiagnosticsReport(report, directory, options);
+      event.result = { ...event.result, content: buildToolResultContent(event.result.content, blocks) };
     } catch {
       // Diagnostics are best effort, never fail the edit that triggered them.
     }
@@ -66,13 +66,13 @@ function findFilesEditedByPatch(metadata: unknown): Array<string | undefined> {
 
 function buildToolResultContent<C>(
   content: string | ReadonlyArray<C> | undefined,
-  text: string,
+  blocks: ReadonlyArray<string>,
 ): string | ReadonlyArray<C | { type: "text"; text: string }> | undefined {
-  if (!text || content === undefined) {
+  if (blocks.length === 0 || content === undefined) {
     return content;
   }
   if (typeof content === "string") {
-    return content + text;
+    return content + blocks.map((block) => `\n\n${block}`).join("");
   }
-  return [...content, { type: "text", text }];
+  return [...content, ...blocks.map((text) => ({ type: "text" as const, text }))];
 }

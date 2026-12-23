@@ -138,4 +138,16 @@ describe("LspManager", () => {
     expect(manager.getServerStatuses()).toEqual([]);
   });
 
+  it("stops a server that was not used for the idle timeout", async () => {
+    // Arrange
+    const { manager, starter, projectDirectory } = await buildFakeManager(["alpha"], 20);
+    await manager.startServersForFile(path.join(projectDirectory, "main.ts"));
+
+    // Act
+    await Bun.sleep(100);
+
+    // Assert
+    expect(manager.getServerStatuses().map(({ state }) => state)).toEqual(["idle"]);
+    expect(starter.clients[0].isDisposed).toBe(true);
+  });
 });

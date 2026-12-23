@@ -22,8 +22,7 @@ interface LspPushResult {
 
 interface LspPullResult {
   diagnostics: Array<Diagnostic>;
-  fullRequestedAt: number;
-  answeredRequestedAt: number;
+  requestedAt: number;
 }
 
 interface LspCompletedProgress {
@@ -88,23 +87,14 @@ export class LspDiagnostics {
   }
 
   recordPull(uri: DocumentUri, identifier: string, report: DocumentDiagnosticReport, requestedAt: number): void {
+    // Pulls never send a previous result id, so a server has no earlier result to call unchanged.
+    if (report.kind !== DocumentDiagnosticReportKind.Full) {
+      return;
+    }
+
     const pulls = this.#pullsByUri.get(uri) ?? new Map<string, LspPullResult>();
-    const previous = pulls.get(identifier);
-
-    if (report.kind === DocumentDiagnosticReportKind.Full) {
-      pulls.set(identifier, {
-        diagnostics: report.items,
-        fullRequestedAt: requestedAt,
-        answeredRequestedAt: requestedAt,
-      });
-    } else if (previous) {
-      // "unchanged" means the stored diagnostics are still current as of this request.
-      pulls.set(identifier, { ...previous, answeredRequestedAt: requestedAt });
-    }
-
-    if (pulls.size > 0) {
-      this.#pullsByUri.set(uri, pulls);
-    }
+    pulls.set(identifier, { diagnostics: report.items, requestedAt });
+    this.#pullsByUri.set(uri, pulls);
   }
 
   deleteDiagnosticsForUri(uri: DocumentUri): void {
@@ -133,12 +123,9 @@ export class LspDiagnostics {
 
   #isPullFinal(request: LspSettleRequest, activity: LspServerActivity): boolean {
     const quietSince = this.#getQuietSince(request, activity);
-    const pulls = this.#getPullsForUri(request.uri);
 
-    // A pull answered while the server was still working can miss errors, so one answered after it went quiet counts.
-    const hasFullPullForSyncedContent = pulls.some((pull) => pull.fullRequestedAt >= request.syncedAt);
-    const hasPullAnsweredWhenQuiet = pulls.some((pull) => pull.answeredRequestedAt >= quietSince);
-    return hasFullPullForSyncedContent && hasPullAnsweredWhenQuiet;
+    // A pull requested while the server was still working can miss errors, so one requested after it went quiet counts.
+    return this.#getPullsForUri(request.uri).some((pull) => pull.requestedAt >= quietSince);
   }
 
   #isPushFinal(request: LspSettleRequest, now: number): boolean {

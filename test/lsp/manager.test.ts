@@ -117,4 +117,25 @@ describe("LspManager", () => {
     expect(servers).toEqual([]);
     expect(manager.getServerStatuses()).toEqual([]);
   });
+
+  it("starts no server when it is disposed while finding the workspace", async () => {
+    // Arrange
+    const { promise: workspaceLookup, resolve: releaseWorkspaceLookup } = Promise.withResolvers<void>();
+    const { manager, starter, projectDirectory } = await buildFakeManager(["alpha"], 0, async (_file, finder) => {
+      await workspaceLookup;
+      return finder.directory;
+    });
+    const startup = manager.startServersForFile(path.join(projectDirectory, "main.ts"));
+
+    // Act
+    await manager.dispose();
+    releaseWorkspaceLookup();
+    const servers = await startup;
+
+    // Assert
+    expect(servers).toEqual([]);
+    expect(starter.startedServerIDs).toEqual([]);
+    expect(manager.getServerStatuses()).toEqual([]);
+  });
+
 });

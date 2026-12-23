@@ -8,7 +8,7 @@ const TUI_STATUS_BY_STATE: Readonly<Record<LspServerState, TuiServerStatus>> = {
   idle: "inactive",
   starting: "active",
   ready: "active",
-  crashed: "error",
+  retrying: "error",
   failed: "error",
   unavailable: "unavailable",
   stopped: "inactive",

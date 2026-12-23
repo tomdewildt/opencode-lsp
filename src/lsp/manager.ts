@@ -51,15 +51,19 @@ export class LspManager {
   }
 
   async startServersForFile(file: string): Promise<Array<LspServer>> {
-    if (this.#isDisposed || !this.#workspaceFinder.isFileInProjectDirectory(file)) {
+    if (!this.#workspaceFinder.isFileInProjectDirectory(file)) {
       return [];
     }
-    this.#startIdleCheckTimer();
 
     const definitions = this.#registry.getDefinitionsForFile(file);
     const directories = await Promise.all(
       definitions.map((definition) => definition.findWorkspaceDirectory(file, this.#workspaceFinder)),
     );
+    // Checked after the lookup, because the manager can be disposed while it runs.
+    if (this.#isDisposed) {
+      return [];
+    }
+    this.#startIdleCheckTimer();
 
     const servers: Array<LspServer> = [];
     for (const [index, definition] of definitions.entries()) {

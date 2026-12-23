@@ -156,7 +156,7 @@ describe("LspDiagnostics", () => {
 
       // Act
       const isSettledBeforeQuiet = diagnostics.isSettled(buildFakeSettleRequest(), 300, activity);
-      diagnostics.recordPull(FAKE_RUST_URI, "", { kind: DocumentDiagnosticReportKind.Unchanged, resultId: "1" }, 300);
+      diagnostics.recordPull(FAKE_RUST_URI, "", { kind: DocumentDiagnosticReportKind.Full, items: [] }, 300);
       const isSettledAfterQuiet = diagnostics.isSettled(buildFakeSettleRequest(), 300, activity);
 
       // Assert
@@ -168,6 +168,17 @@ describe("LspDiagnostics", () => {
       // Arrange
       const diagnostics = new LspDiagnostics();
       diagnostics.recordPull(FAKE_RUST_URI, "", { kind: DocumentDiagnosticReportKind.Full, items: [] }, -10);
+
+      // Act
+      const isSettled = diagnostics.isSettled(buildFakeSettleRequest(), 400, new LspServerActivity());
+
+      // Assert
+      expect(isSettled).toBe(false);
+    });
+
+    it("ignores an unchanged report", () => {
+      // Arrange
+      const diagnostics = new LspDiagnostics();
       diagnostics.recordPull(FAKE_RUST_URI, "", { kind: DocumentDiagnosticReportKind.Unchanged, resultId: "1" }, 400);
 
       // Act

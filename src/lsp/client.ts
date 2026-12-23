@@ -1,4 +1,3 @@
-import { EventEmitter, once } from "node:events";
 import path from "node:path";
 import { fileURLToPath, pathToFileURL } from "node:url";
 
@@ -107,7 +106,6 @@ export class LspClient {
   readonly #activity = new LspServerActivity();
   readonly #diagnostics = new LspDiagnostics();
   readonly #diagnosticsListeners = new Set<LspDiagnosticsListener>();
-  readonly #events = new EventEmitter<{ change: [] }>();
 
   readonly #fileWatchersByRegistrationID = new Map<string, Array<FileSystemWatcher>>();
   readonly #pullRegistrationsByID = new Map<string, DiagnosticRegistrationOptions>();
@@ -137,6 +135,8 @@ export class LspClient {
   readonly #requestedUrisByResolvedUri = new Map<DocumentUri, DocumentUri>();
   readonly #syncedDocumentsByUri = new Map<DocumentUri, LspSyncedDocument>();
 
+  // Every wait shares one promise for the next event, so any number of waits adds no listeners.
+  #nextEvent = Promise.withResolvers<void>();
   #pendingPullCount = 0;
   #registrationCount = 0;
   #serverCapabilities: ServerCapabilities = {};
@@ -163,7 +163,7 @@ export class LspClient {
 
     this.exited = connection.exited.then(() => {
       this.#hasExited = true;
-      this.#events.emit("change");
+      this.#recordEvent();
       return { isExpected: this.#isDisposing };
     });
     this.#addMessageHandlers();
@@ -410,11 +410,11 @@ export class LspClient {
     );
     connection.onNotification<{ token: ProgressToken; value?: { kind?: string } }>("$/progress", ({ token, value }) => {
       this.#activity.recordProgress(token, value?.kind, Date.now());
-      this.#events.emit("change");
+      this.#recordEvent();
     });
     connection.onNotification<{ quiescent?: boolean }>("experimental/serverStatus", ({ quiescent }) => {
       this.#activity.recordStatus(quiescent === false, Date.now());
-      this.#events.emit("change");
+      this.#recordEvent();
     });
 
     connection.onRequest<RegistrationParams>(RegistrationRequest.method, (params) => this.#recordRegistrations(params));
@@ -441,7 +441,12 @@ export class LspClient {
         listener(uri, previous, current);
       }
     }
-    this.#events.emit("change");
+    this.#recordEvent();
+  }
+
+  #recordEvent(): void {
+    this.#nextEvent.resolve();
+    this.#nextEvent = Promise.withResolvers<void>();
   }
 
   #recordPull(uri: DocumentUri, identifier: string, report: DocumentDiagnosticReport, requestedAt: number): void {
@@ -475,7 +480,7 @@ export class LspClient {
       this.#registrationHandlersByMethod.get(registration.method)?.add(registration);
     }
     this.#registrationCount += 1;
-    this.#events.emit("change");
+    this.#recordEvent();
   }
 
   #recordUnregistrations({ unregisterations }: UnregistrationParams): void {
@@ -483,7 +488,7 @@ export class LspClient {
       this.#registrationHandlersByMethod.get(unregistration.method)?.remove(unregistration);
     }
     this.#registrationCount += 1;
-    this.#events.emit("change");
+    this.#recordEvent();
   }
 
   async #sendInitialize(): Promise<void> {
@@ -523,7 +528,7 @@ export class LspClient {
       await Promise.all(identifiers.map((identifier) => this.#sendPullRequest(uri, identifier, requestedAt)));
     } finally {
       this.#pendingPullCount -= 1;
-      this.#events.emit("change");
+      this.#recordEvent();
     }
   }
 
@@ -541,7 +546,13 @@ export class LspClient {
 
   async #waitForNextEvent(deadline: number): Promise<void> {
     const timeoutMs = Math.max(0, Math.min(EVENT_WAIT_TICK_MS, deadline - Date.now()));
-    await once(this.#events, "change", { signal: AbortSignal.timeout(timeoutMs) }).catch(() => undefined);
+    let timer: ReturnType<typeof setTimeout> | undefined;
+    const timeout = new Promise<void>((resolve) => {
+      timer = setTimeout(resolve, timeoutMs);
+    });
+
+    await Promise.race([this.#nextEvent.promise, timeout]);
+    clearTimeout(timer);
   }
 
   async #waitForQuiet(deadline: number): Promise<void> {

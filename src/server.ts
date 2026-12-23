@@ -32,7 +32,7 @@ export default Plugin.define({
     const documents = new LspDocumentStore(realpath, (file) => readFile(file, "utf8"));
     const service = new OpencodeLspService(manager, documents);
 
-    const snapshotRegistration = await registerSnapshot(options.enabled, projectDirectory, ctx.rpc, manager);
+    const snapshotRegistration = await registerSnapshot(options.enabled, ctx.rpc, manager);
     if (!options.enabled) {
       return () => snapshotRegistration.dispose();
     }

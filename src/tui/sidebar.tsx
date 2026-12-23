@@ -1,20 +1,16 @@
 import type { Plugin } from "@opencode/plugin/tui";
 import { Show } from "solid-js";
 
-import type { LspServerState } from "../lsp/types.ts";
 import type { OpencodeTheme } from "../types.ts";
 import { isJsonObject } from "../utils.ts";
-import { EMPTY_TUI_SNAPSHOT, TuiRpc } from "./rpc.ts";
-import type { TuiServerSnapshot, TuiSnapshot } from "./rpc.ts";
+import type { TuiServerSnapshot, TuiServerStatus, TuiSnapshot } from "./rpc.ts";
+import { TUI_EMPTY_SNAPSHOT, TuiRpc } from "./rpc.ts";
 
-const LABEL_BY_STATE: Readonly<Record<LspServerState, string>> = {
-  idle: "inactive",
-  starting: "starting",
-  ready: "active",
-  crashed: "error",
-  failed: "error",
+const LABEL_BY_STATUS: Readonly<Record<TuiServerStatus, string>> = {
+  error: "error",
   unavailable: "not installed",
-  stopped: "inactive",
+  active: "active",
+  inactive: "inactive",
 };
 
 export function registerSidebar(context: Plugin.Context): () => void {
@@ -65,10 +61,10 @@ export function registerSidebar(context: Plugin.Context): () => void {
       const snapshot = () => {
         const projectDirectory = context.data.session.get(props.sessionID)?.location.directory;
         if (!projectDirectory) {
-          return EMPTY_TUI_SNAPSHOT;
+          return TUI_EMPTY_SNAPSHOT;
         }
         sendSnapshotRequest(projectDirectory);
-        return storage.snapshotsByProjectDirectory[projectDirectory] ?? EMPTY_TUI_SNAPSHOT;
+        return storage.snapshotsByProjectDirectory[projectDirectory] ?? TUI_EMPTY_SNAPSHOT;
       };
 
       return (
@@ -94,33 +90,26 @@ export function registerSidebar(context: Plugin.Context): () => void {
   };
 }
 
-function getStateColor(state: LspServerState, theme: OpencodeTheme) {
-  if (state === "ready") {
+function getStatusColor(status: TuiServerStatus, theme: OpencodeTheme) {
+  if (status === "active") {
     return theme.text.feedback.success.base;
   }
-  if (state === "crashed" || state === "failed") {
+  if (status === "error") {
     return theme.text.feedback.error.base;
   }
   return theme.text.muted;
 }
 
-function formatServerName(server: TuiServerSnapshot): string {
-  if (server.workspaceDirectory === ".") {
-    return server.serverID;
-  }
-  return `${server.serverID} ${server.workspaceDirectory}`;
-}
-
 function renderServerRows(snapshot: TuiSnapshot, theme: OpencodeTheme) {
-  const nameWidth = Math.max(...snapshot.servers.map((server) => formatServerName(server).length)) + 2;
+  const nameWidth = Math.max(...snapshot.servers.map((server) => server.serverID.length)) + 2;
   return snapshot.servers.map((server) => renderServerRow(server, nameWidth, theme));
 }
 
 function renderServerRow(server: TuiServerSnapshot, nameWidth: number, theme: OpencodeTheme) {
   return (
     <text fg={theme.text.muted}>
-      {formatServerName(server).padEnd(nameWidth)}
-      <span style={{ fg: getStateColor(server.state, theme) }}>{LABEL_BY_STATE[server.state]}</span>
+      {server.serverID.padEnd(nameWidth)}
+      <span style={{ fg: getStatusColor(server.status, theme) }}>{LABEL_BY_STATUS[server.status]}</span>
     </text>
   );
 }
@@ -138,8 +127,7 @@ function isTuiServerSnapshot(value: unknown): value is TuiServerSnapshot {
   return (
     isJsonObject(value) &&
     typeof value.serverID === "string" &&
-    typeof value.workspaceDirectory === "string" &&
-    typeof value.state === "string" &&
-    value.state in LABEL_BY_STATE
+    typeof value.status === "string" &&
+    value.status in LABEL_BY_STATUS
   );
 }

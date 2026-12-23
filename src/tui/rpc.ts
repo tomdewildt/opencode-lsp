@@ -1,16 +1,16 @@
 import { Rpc } from "@opencode/plugin/rpc";
 
-import type { LspServerState } from "../lsp/types.ts";
-
 export const PLUGIN_ID = "tomdewildt.lsp";
-export const EMPTY_TUI_SNAPSHOT: TuiSnapshot = { isEnabled: true, servers: [] };
+export const TUI_EMPTY_SNAPSHOT: TuiSnapshot = { isEnabled: true, servers: [] };
+export const TUI_SERVER_STATUSES = ["error", "unavailable", "active", "inactive"] as const;
 
 const EMPTY_OBJECT_SCHEMA = { type: "object", additionalProperties: false } as const;
 
+export type TuiServerStatus = (typeof TUI_SERVER_STATUSES)[number];
+
 export type TuiServerSnapshot = {
   serverID: string;
-  workspaceDirectory: string;
-  state: LspServerState;
+  status: TuiServerStatus;
 };
 
 export type TuiSnapshot = {

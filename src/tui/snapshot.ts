@@ -1,13 +1,21 @@
-import path from "node:path";
-
 import type { LspManager } from "../lsp/manager.ts";
+import type { LspServerState, LspServerStatus } from "../lsp/types.ts";
 import type { OpencodeRpcApi } from "../types.ts";
-import { TuiRpc } from "./rpc.ts";
-import type { TuiSnapshot } from "./rpc.ts";
+import { TUI_SERVER_STATUSES, TuiRpc } from "./rpc.ts";
+import type { TuiServerStatus, TuiSnapshot } from "./rpc.ts";
+
+const TUI_STATUS_BY_STATE: Readonly<Record<LspServerState, TuiServerStatus>> = {
+  idle: "inactive",
+  starting: "active",
+  ready: "active",
+  crashed: "error",
+  failed: "error",
+  unavailable: "unavailable",
+  stopped: "inactive",
+};
 
 export async function registerSnapshot(
   isEnabled: boolean,
-  directory: string,
   api: OpencodeRpcApi,
   manager: LspManager,
 ): Promise<{ dispose: () => Promise<void> }> {
@@ -15,7 +23,7 @@ export async function registerSnapshot(
     if (!isEnabled) {
       return { isEnabled: false, servers: [] };
     }
-    return buildPluginSnapshot(directory, manager);
+    return buildPluginSnapshot(manager);
   };
   const registration = await api.register(TuiRpc, { snapshot: async () => buildSnapshot() });
 
@@ -26,13 +34,19 @@ export async function registerSnapshot(
   return registration;
 }
 
-function buildPluginSnapshot(directory: string, manager: LspManager): TuiSnapshot {
+function buildPluginSnapshot(manager: LspManager): TuiSnapshot {
+  const serverStatusesByServerID = Map.groupBy(manager.getServerStatuses(), ({ serverID }) => serverID);
+
   return {
     isEnabled: true,
-    servers: manager.getServerStatuses().map(({ serverID, workspaceDirectory, state }) => ({
+    servers: [...serverStatusesByServerID].map(([serverID, serverStatuses]) => ({
       serverID,
-      workspaceDirectory: path.relative(directory, workspaceDirectory) || ".",
-      state,
+      status: findMostSeriousStatus(serverStatuses),
     })),
   };
+}
+
+function findMostSeriousStatus(serverStatuses: ReadonlyArray<LspServerStatus>): TuiServerStatus {
+  const statuses = new Set(serverStatuses.map(({ state }) => TUI_STATUS_BY_STATE[state]));
+  return TUI_SERVER_STATUSES.find((status) => statuses.has(status)) ?? "inactive";
 }

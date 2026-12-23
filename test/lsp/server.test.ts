@@ -29,13 +29,10 @@ describe("LspServer", () => {
     expect(starter.startedServerIDs).toEqual(["fake"]);
   });
 
-  it.each([
-    ["unavailable", "unavailable", "fake not found"],
-    ["failed", "failed", "initialize failed"],
-  ] as const)("after a start result of %s, stays %s", async (nextResult, expectedState, expectedReason) => {
+  it("stays unavailable when its binary is not found", async () => {
     // Arrange
     const { starter, server } = buildFakeServer();
-    starter.nextResult = nextResult;
+    starter.nextResult = "unavailable";
     await server.start(0);
     starter.nextResult = "ok";
 
@@ -44,39 +41,89 @@ describe("LspServer", () => {
 
     // Assert
     expect(starter.startedServerIDs).toEqual(["fake"]);
-    expect(server.getStatus()).toMatchObject({ state: expectedState, reason: expectedReason });
+    expect(server.getStatus()).toMatchObject({ state: "unavailable", reason: "fake not found" });
+  });
+
+  it("retries a failed start on next use", async () => {
+    // Arrange
+    const { starter, server } = buildFakeServer();
+    starter.nextResult = "failed";
+    await server.start(Date.now());
+    const failedStatus = server.getStatus();
+    starter.nextResult = "ok";
+
+    // Act
+    await server.start(Date.now());
+
+    // Assert
+    expect(failedStatus).toMatchObject({
+      state: "retrying",
+      reason: "failed to start: initialize failed (retrying on next use, 1/3)",
+    });
+    expect(server.getStatus().state).toBe("ready");
+    expect(starter.startedServerIDs).toEqual(["fake", "fake"]);
+  });
+
+  it("waits longer before each further retry", async () => {
+    // Arrange
+    const { starter, server } = buildFakeServer();
+    starter.nextResult = "failed";
+    await server.start(Date.now());
+    await server.start(Date.now());
+    starter.nextResult = "ok";
+
+    // Act
+    const resultBeforeDelay = await server.start(Date.now() + 5000);
+    const startsBeforeDelay = starter.startedServerIDs.length;
+    await server.start(Date.now() + 10_000);
+
+    // Assert
+    expect(resultBeforeDelay).toEqual({
+      serverID: "fake",
+      status: "failed",
+      reason: "failed to start: initialize failed (retrying in 10s, 2/3)",
+    });
+    expect(startsBeforeDelay).toBe(2);
+    expect(server.getStatus().state).toBe("ready");
   });
 
   it("restarts on next use after a crash", async () => {
     // Arrange
     const { starter, server } = buildFakeServer();
-    await server.start(0);
+    await server.start(Date.now());
     await starter.sendCrash();
     const crashedStatus = server.getStatus();
 
     // Act
-    await server.start(1);
+    await server.start(Date.now());
 
     // Assert
-    expect(crashedStatus).toMatchObject({ state: "crashed", reason: "crashed, restarting on next use (1/3)" });
+    expect(crashedStatus).toMatchObject({ state: "retrying", reason: "crashed (retrying on next use, 1/3)" });
     expect(server.getStatus().state).toBe("ready");
     expect(starter.clients).toHaveLength(2);
   });
 
-  it("gives up after the fourth crash", async () => {
+  it("gives up after the fourth failure, crashes and failed starts alike", async () => {
     // Arrange
     const { starter, server } = buildFakeServer();
+    const startAfterEveryDelay = (failure: number) => server.start(Date.now() + failure * 60_000);
 
     // Act
-    for (let crash = 0; crash < 4; crash += 1) {
-      await server.start(crash);
+    for (let crash = 0; crash < 3; crash += 1) {
+      await startAfterEveryDelay(crash);
       await starter.sendCrash();
     }
-    await server.start(4);
+    starter.nextResult = "failed";
+    await startAfterEveryDelay(3);
+    starter.nextResult = "ok";
+    await startAfterEveryDelay(4);
 
     // Assert
-    expect(server.getStatus()).toMatchObject({ state: "failed", reason: "crashed 4 times" });
-    expect(starter.clients).toHaveLength(4);
+    expect(server.getStatus()).toMatchObject({
+      state: "failed",
+      reason: "failed to start: initialize failed (gave up after 4 failures)",
+    });
+    expect(starter.startedServerIDs).toHaveLength(4);
   });
 
   it.each([
@@ -148,7 +195,7 @@ describe("LspServer", () => {
     expect(result).toEqual({
       serverID: "fake",
       status: "failed",
-      reason: "crashed, restarting on next use (1/3)",
+      reason: "crashed (retrying on next use, 1/3)",
     });
   });
 

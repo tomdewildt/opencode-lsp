@@ -43,7 +43,11 @@ describe("OpencodeLspService", () => {
 
   it.each([
     ["does not report a server that is not installed", "unavailable" as const, []],
-    ["reports a server that failed to start", "failed" as const, [{ serverID: "first", reason: "initialize failed" }]],
+    [
+      "reports a server that failed to start",
+      "failed" as const,
+      [{ serverID: "first", reason: "failed to start: initialize failed (retrying on next use, 1/3)" }],
+    ],
   ])("%s when diagnosing", async (_, startResult, expectedFailures) => {
     // Arrange
     const { starter, service } = buildFakeService();

@@ -4,6 +4,7 @@ import path from "node:path";
 import { E2E_BIN_DIRECTORIES, E2E_LEGACY_NODE_MODULES, E2E_NODE_MODULES } from "./environment.ts";
 import { disposePlugins, sendHoverRequest, sendToolRequest, startPlugin } from "./fixtures/plugin.ts";
 import type { TestCase } from "./fixtures/plugin.ts";
+import { waitForNoDescendantProcesses } from "./fixtures/processes.ts";
 import { writeFakeProject } from "./fixtures/project.ts";
 
 process.env.PATH = [...E2E_BIN_DIRECTORIES, process.env.PATH].join(path.delimiter);
@@ -174,4 +175,18 @@ describe("language servers", () => {
       TEST_TIMEOUT_MS,
     );
   }
+});
+
+describe("plugin dispose", () => {
+  it(
+    "leaves no server processes running",
+    async () => {
+      // Act
+      await disposePlugins();
+
+      // Assert
+      expect(await waitForNoDescendantProcesses()).toEqual([]);
+    },
+    TEST_TIMEOUT_MS,
+  );
 });

@@ -1,6 +1,6 @@
 import { LspManager } from "../../src/lsp/manager.ts";
 import { LspServerRegistry } from "../../src/lsp/registry.ts";
-import type { LspServerStatus } from "../../src/lsp/types.ts";
+import type { LspServerDefinition, LspServerStatus } from "../../src/lsp/types.ts";
 import { LspWorkspaceFinder } from "../../src/lsp/workspace.ts";
 import { parseOptions } from "../../src/options.ts";
 import { FakeLspClientStarter } from "./client.ts";
@@ -32,7 +32,12 @@ export class FakeLspManager {
 }
 
 // Each package with a package.json is its own workspace.
-export async function buildFakeManager(serverIDs: Array<string> = ["alpha"]) {
+export async function buildFakeManager(
+  serverIDs: Array<string> = ["alpha"],
+  idleTimeoutMs = 0,
+  findWorkspaceDirectory: LspServerDefinition["findWorkspaceDirectory"] = (file, finder) =>
+    finder.findWorkspaceDirectoryForFile(file, ["package.json"]),
+) {
   const projectDirectory = await writeFakeProject({
     "main.ts": "",
     "packages/web/package.json": "{}",
@@ -40,12 +45,10 @@ export async function buildFakeManager(serverIDs: Array<string> = ["alpha"]) {
     "packages/api/package.json": "{}",
     "packages/api/app.ts": "",
   });
-  const definitions = serverIDs.map((id) =>
-    buildFakeServerDefinition(id, (file, finder) => finder.findWorkspaceDirectoryForFile(file, ["package.json"])),
-  );
+  const definitions = serverIDs.map((id) => buildFakeServerDefinition(id, findWorkspaceDirectory));
   const starter = new FakeLspClientStarter();
   const manager = new LspManager(
-    0,
+    idleTimeoutMs,
     new LspServerRegistry(definitions, parseOptions({})),
     new LspWorkspaceFinder(projectDirectory),
     starter.startClient,

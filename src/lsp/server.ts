@@ -13,25 +13,31 @@ import type {
   LspServerStatus,
 } from "./types.ts";
 
-const SERVER_MAX_RESTARTS_AFTER_CRASH = 3;
+// After a crash or a failed start, the server starts again on its next use once the delay passed. One delay per retry.
+const SERVER_RETRY_DELAYS_MS: ReadonlyArray<number> = [0, 10_000, 60_000];
 const SERVER_STATE_TRANSITIONS: Readonly<Record<LspServerState, Partial<Record<LspServerEvent, LspServerState>>>> = {
-  idle: { start: "starting", disposed: "stopped" },
-  starting: { started: "ready", unavailable: "unavailable", startFailed: "failed", disposed: "stopped" },
-  ready: { crashed: "crashed", gaveUp: "failed", stopped: "idle", disposed: "stopped" },
-  crashed: { start: "starting", disposed: "stopped" },
+  idle: { launched: "starting", disposed: "stopped" },
+  starting: {
+    initialized: "ready",
+    notFound: "unavailable",
+    errored: "retrying",
+    failureLimitReached: "failed",
+    disposed: "stopped",
+  },
+  ready: { errored: "retrying", failureLimitReached: "failed", idleTimeoutReached: "idle", disposed: "stopped" },
+  retrying: { launched: "starting", disposed: "stopped" },
   failed: { disposed: "stopped" },
   unavailable: { disposed: "stopped" },
   stopped: {},
 };
 
 type LspServerEvent =
-  | "start"
-  | "started"
-  | "unavailable"
-  | "startFailed"
-  | "crashed"
-  | "gaveUp"
-  | "stopped"
+  | "launched"
+  | "initialized"
+  | "notFound"
+  | "errored"
+  | "failureLimitReached"
+  | "idleTimeoutReached"
   | "disposed";
 
 export class LspServer {
@@ -44,9 +50,10 @@ export class LspServer {
 
   #client: LspClient | undefined;
   #clientStartup: Promise<void> | undefined;
-  #crashCount = 0;
+  #failureCount = 0;
   #lastUsedAt = 0;
   #reason: string | undefined;
+  #retryAt = 0;
   #state: LspServerState = "idle";
 
   constructor(definition: LspServerDefinition, directory: string, clientStarter: LspClientStarter) {
@@ -96,7 +103,7 @@ export class LspServer {
   async start(now: number): Promise<LspServerResult<void>> {
     this.#lastUsedAt = now;
 
-    if (this.#isStartAllowed()) {
+    if (this.#isStartAllowed(now)) {
       this.#clientStartup ??= this.#startClient().finally(() => {
         this.#clientStartup = undefined;
       });
@@ -113,7 +120,7 @@ export class LspServer {
     }
 
     this.#client = undefined;
-    this.#recordEvent("stopped");
+    this.#recordEvent("idleTimeoutReached");
     await client.dispose();
   }
 
@@ -140,8 +147,8 @@ export class LspServer {
     await client?.dispose();
   }
 
-  #isStartAllowed(): boolean {
-    return this.#state === "idle" || this.#state === "crashed";
+  #isStartAllowed(now: number): boolean {
+    return this.#state === "idle" || (this.#state === "retrying" && now >= this.#retryAt);
   }
 
   #buildResult<T>(value: T): LspServerResult<T> {
@@ -153,7 +160,7 @@ export class LspServer {
 
   #buildFailure(): LspServerResult<never> {
     const reason = this.#reason ?? this.#state;
-    if (this.#state === "crashed" || this.#state === "failed") {
+    if (this.#state === "retrying" || this.#state === "failed") {
       return { serverID: this.serverID, status: "failed", reason };
     }
     return { serverID: this.serverID, status: "unavailable", reason };
@@ -163,13 +170,21 @@ export class LspServer {
     return error instanceof Error ? error.message : String(error);
   }
 
+  #formatRetry(retryDelayMs: number): string {
+    const retryCount = `${this.#failureCount}/${SERVER_RETRY_DELAYS_MS.length}`;
+    if (retryDelayMs === 0) {
+      return `retrying on next use, ${retryCount}`;
+    }
+    return `retrying in ${retryDelayMs / 1000}s, ${retryCount}`;
+  }
+
   async #startClient(): Promise<void> {
-    this.#recordEvent("start");
+    this.#recordEvent("launched");
 
     try {
       const result = await this.#clientStarter(this.#definition, this.workspaceDirectory);
       if (result.status === "unavailable") {
-        this.#recordEvent("unavailable", result.reason);
+        this.#recordEvent("notFound", result.reason);
         return;
       }
 
@@ -187,9 +202,9 @@ export class LspServer {
         }
       });
       void client.exited.then((exit) => this.#recordClientExit(client, exit));
-      this.#recordEvent("started");
+      this.#recordEvent("initialized");
     } catch (error) {
-      this.#recordEvent("startFailed", this.#formatErrorReason(error));
+      this.#recordFailure(`failed to start: ${this.#formatErrorReason(error)}`, Date.now());
     }
   }
 
@@ -199,15 +214,19 @@ export class LspServer {
     }
 
     this.#client = undefined;
-    this.#crashCount += 1;
-    if (this.#crashCount > SERVER_MAX_RESTARTS_AFTER_CRASH) {
-      this.#recordEvent("gaveUp", `crashed ${this.#crashCount} times`);
+    this.#recordFailure("crashed", Date.now());
+  }
+
+  #recordFailure(failure: string, now: number): void {
+    this.#failureCount += 1;
+    const retryDelayMs = SERVER_RETRY_DELAYS_MS[this.#failureCount - 1];
+    if (retryDelayMs === undefined) {
+      this.#recordEvent("failureLimitReached", `${failure} (gave up after ${this.#failureCount} failures)`);
       return;
     }
-    this.#recordEvent(
-      "crashed",
-      `crashed, restarting on next use (${this.#crashCount}/${SERVER_MAX_RESTARTS_AFTER_CRASH})`,
-    );
+
+    this.#retryAt = now + retryDelayMs;
+    this.#recordEvent("errored", `${failure} (${this.#formatRetry(retryDelayMs)})`);
   }
 
   #recordEvent(event: LspServerEvent, reason?: string): void {

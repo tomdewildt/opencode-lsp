@@ -241,6 +241,30 @@ describe("LspClient", () => {
     expect(client.getDiagnosticsForUri(FAKE_FILE_URI)).toEqual([buildFakeDiagnostic("broken")]);
   });
 
+  it("waits for the diagnostics of many files at once without a process warning", async () => {
+    // Arrange
+    const { client, connection } = await startFakeClient();
+    const uris = Array.from({ length: 12 }, (_, index) => `file:///project/src/file-${index}.ts`);
+    await Promise.all(uris.map((uri) => client.syncDocument(buildFakeDocument("a", 0, { requestedUri: uri }))));
+    const warnings: Array<Error> = [];
+    const recordWarning = (warning: Error) => warnings.push(warning);
+    process.on("warning", recordWarning);
+    setTimeout(() => {
+      for (const uri of uris) {
+        connection.sendServerNotification("textDocument/publishDiagnostics", { uri, version: 0, diagnostics: [] });
+      }
+    }, 20);
+
+    // Act
+    const settledResults = await Promise.all(uris.map((uri) => client.waitForDiagnostics(uri, Date.now() + 1000)));
+    await Bun.sleep(0);
+    process.off("warning", recordWarning);
+
+    // Assert
+    expect(settledResults.every(Boolean)).toBe(true);
+    expect(warnings).toEqual([]);
+  });
+
   it("does not settle on diagnostics pushed for an older version", async () => {
     // Arrange
     const { client, connection } = await startFakeClient();

@@ -59,7 +59,7 @@ export type LspServerResult<T> =
   | { serverID: string; status: "unavailable"; reason: string }
   | { serverID: string; status: "failed"; reason: string };
 
-export type LspServerState = "idle" | "starting" | "ready" | "crashed" | "failed" | "unavailable" | "stopped";
+export type LspServerState = "idle" | "starting" | "ready" | "retrying" | "failed" | "unavailable" | "stopped";
 
 export interface LspServerStatus {
   serverID: string;

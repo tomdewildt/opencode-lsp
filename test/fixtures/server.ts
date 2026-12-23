@@ -84,9 +84,12 @@ export function buildFakeServer() {
   return { starter, server };
 }
 
-export function startFakeServerConnection(mode: FakeMode): Promise<LspProcessConnection> {
+export function startFakeServerConnection(
+  mode: FakeMode,
+  env: Record<string, string> = {},
+): Promise<LspProcessConnection> {
   return LspProcessConnection.start(
-    { command: [process.execPath, FAKE_SERVER_SCRIPT], env: { FAKE_MODE: mode } },
+    { command: [process.execPath, FAKE_SERVER_SCRIPT], env: { FAKE_MODE: mode, ...env } },
     import.meta.dir,
   );
 }

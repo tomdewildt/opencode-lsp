@@ -34,7 +34,7 @@ describe("registerSnapshot", () => {
     [["ready", "idle"], "active"],
     [["starting", "stopped"], "active"],
     [["ready", "unavailable"], "unavailable"],
-    [["unavailable", "crashed"], "error"],
+    [["unavailable", "retrying"], "error"],
     [["idle", "stopped"], "inactive"],
   ])("shows a server running in workspaces with states %p as %p", async (states, expectedStatus) => {
     // Arrange

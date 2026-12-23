@@ -6,7 +6,7 @@ import { LspServer } from "./server.ts";
 import type { LspClientStarter, LspServerDefinition, LspServerStatus } from "./types.ts";
 import type { LspWorkspaceFinder } from "./workspace.ts";
 
-const SERVER_IDLE_CHECK_INTERVAL_MS = 60_000;
+const SERVER_IDLE_CHECK_MAX_INTERVAL_MS = 60_000;
 
 export class LspManager {
   readonly #clientStarter: LspClientStarter;
@@ -51,15 +51,19 @@ export class LspManager {
   }
 
   async startServersForFile(file: string): Promise<Array<LspServer>> {
-    if (this.#isDisposed || !this.#workspaceFinder.isFileInProjectDirectory(file)) {
+    if (!this.#workspaceFinder.isFileInProjectDirectory(file)) {
       return [];
     }
-    this.#startIdleCheckTimer();
 
     const definitions = this.#registry.getDefinitionsForFile(file);
     const directories = await Promise.all(
       definitions.map((definition) => definition.findWorkspaceDirectory(file, this.#workspaceFinder)),
     );
+    // Checked after the lookup, because the manager can be disposed while it runs.
+    if (this.#isDisposed) {
+      return [];
+    }
+    this.#startIdleCheckTimer();
 
     const servers: Array<LspServer> = [];
     for (const [index, definition] of definitions.entries()) {
@@ -95,7 +99,8 @@ export class LspManager {
     if (this.#idleTimeoutMs <= 0 || this.#idleCheckTimer) {
       return;
     }
-    this.#idleCheckTimer = setInterval(() => void this.#stopIdleServers(Date.now()), SERVER_IDLE_CHECK_INTERVAL_MS);
+    const intervalMs = Math.min(SERVER_IDLE_CHECK_MAX_INTERVAL_MS, this.#idleTimeoutMs);
+    this.#idleCheckTimer = setInterval(() => void this.#stopIdleServers(Date.now()), intervalMs);
   }
 
   async #stopIdleServers(now: number): Promise<void> {

@@ -1,4 +1,7 @@
 import { describe, expect, it } from "bun:test";
+import { mkdtemp, readFile } from "node:fs/promises";
+import { tmpdir } from "node:os";
+import path from "node:path";
 
 import { InitializeRequest, ShutdownRequest } from "vscode-languageserver-protocol";
 import type { InitializeResult } from "vscode-languageserver-protocol";
@@ -75,4 +78,53 @@ describe("LspProcessConnection", () => {
     // Assert
     expect(await connection.exited).toEqual({ code: null });
   });
+
+  it.each(["answer", "hang"] as const)(
+    "kills the child processes of a server that exits on dispose (%s)",
+    async (mode) => {
+      // Arrange
+      const childPidFile = path.join(await mkdtemp(path.join(tmpdir(), "opencode-lsp-child-")), "pid");
+      const connection = await startFakeServerConnection(mode, { FAKE_CHILD_PID_FILE: childPidFile });
+      const childPid = await waitForChildPid(childPidFile);
+
+      // Act
+      await connection.dispose();
+
+      // Assert
+      expect(await waitForProcessExit(childPid)).toBe(true);
+    },
+  );
 });
+
+async function waitForChildPid(childPidFile: string): Promise<number> {
+  const deadline = Date.now() + 5000;
+  while (Date.now() < deadline) {
+    const pid = await readFile(childPidFile, "utf8").catch(() => "");
+    if (pid) {
+      return Number(pid);
+    }
+    await Bun.sleep(20);
+  }
+  throw new Error("the fake server did not start its child process");
+}
+
+async function waitForProcessExit(pid: number): Promise<boolean> {
+  const deadline = Date.now() + 2000;
+  while (Date.now() < deadline) {
+    if (!isProcessRunning(pid)) {
+      return true;
+    }
+    await Bun.sleep(20);
+  }
+  process.kill(pid, "SIGKILL");
+  return false;
+}
+
+function isProcessRunning(pid: number): boolean {
+  try {
+    process.kill(pid, 0);
+    return true;
+  } catch {
+    return false;
+  }
+}

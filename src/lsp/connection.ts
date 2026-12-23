@@ -7,6 +7,8 @@ import { createMessageConnection, StreamMessageReader, StreamMessageWriter } fro
 import type { LspProcessConfig } from "./types.ts";
 
 const PROCESS_EXIT_TIMEOUT_MS = 1000;
+// Windows has no process groups, so there only the server process itself is killed.
+const IS_PROCESS_GROUP_SUPPORTED = process.platform !== "win32";
 
 export interface LspConnection {
   readonly exited: Promise<LspConnectionExit>;
@@ -29,10 +31,12 @@ export class LspProcessConnection implements LspConnection {
 
   static async start(config: LspProcessConfig, directory: string): Promise<LspProcessConnection> {
     const [command, ...args] = config.command;
+    // Its own process group holds every process the server starts, so they can be killed with it.
     const subprocess = spawn(command, args, {
       cwd: directory,
       env: { ...process.env, ...config.env },
       stdio: "pipe",
+      detached: IS_PROCESS_GROUP_SUPPORTED,
     });
     subprocess.stderr.resume();
 
@@ -47,7 +51,11 @@ export class LspProcessConnection implements LspConnection {
   private constructor(subprocess: ChildProcessWithoutNullStreams) {
     this.#subprocess = subprocess;
     this.exited = new Promise((resolve) => {
-      subprocess.once("exit", (code) => resolve({ code }));
+      subprocess.once("exit", (code) => {
+        // Processes the server started outlive it, also when it crashed.
+        this.#killProcessGroup();
+        resolve({ code });
+      });
     });
 
     this.#connection = createMessageConnection(
@@ -96,7 +104,20 @@ export class LspProcessConnection implements LspConnection {
     clearTimeout(timer);
 
     if (result === "timeout") {
+      this.#killProcessGroup();
+    }
+  }
+
+  #killProcessGroup(): void {
+    if (!IS_PROCESS_GROUP_SUPPORTED || this.#subprocess.pid === undefined) {
       this.#subprocess.kill("SIGKILL");
+      return;
+    }
+
+    try {
+      process.kill(-this.#subprocess.pid, "SIGKILL");
+    } catch {
+      // Every process in the group already exited.
     }
   }
 }

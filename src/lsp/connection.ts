@@ -37,6 +37,7 @@ export class LspProcessConnection implements LspConnection {
       env: { ...process.env, ...config.env },
       stdio: "pipe",
       detached: IS_PROCESS_GROUP_SUPPORTED,
+      windowsHide: true,
     });
     subprocess.stderr.resume();
 
